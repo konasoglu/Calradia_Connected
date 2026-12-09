@@ -13,6 +13,7 @@ namespace CalradiaConnected.Network.Transport
         string ServerName { get; set; }
         string RequiredServerPassword { get; set; }
         string ServerVisibility { get; set; }
+        string ActiveGameplayModulesCsv { get; set; }
         int MaxPlayers { get; set; }
         int TickRateHz { get; }
         int DisconnectTimeoutSec { get; }

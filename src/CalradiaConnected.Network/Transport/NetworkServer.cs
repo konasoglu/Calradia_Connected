@@ -23,7 +23,63 @@ namespace CalradiaConnected.Network.Transport
         public string ServerName { get; set; } = "Calradia Connected Sunucusu";
         public string RequiredServerPassword { get; set; } = string.Empty;
         public string ServerVisibility { get; set; } = "Public";
+        public string ActiveGameplayModulesCsv { get; set; } = string.Empty;
         public int MaxPlayers { get; set; } = 16;
+
+        private static readonly HashSet<string> ClientOptionalOrCoreModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Native",
+            "SandBoxCore",
+            "SandBox",
+            "Sandbox",
+            "CustomBattle",
+            "StoryMode",
+            "CalradiaConnected",
+            "Bannerlord.Harmony",
+            "BetterExceptionWindow",
+            "Bannerlord.ButterLib",
+            "Bannerlord.UIExtenderEx",
+            "Bannerlord.MBOptionScreen",
+            "BnnrCheatMenu"
+        };
+
+        public static bool ValidateClientModules(string? serverModulesCsv, string? clientModulesCsv, out string missingModulesText)
+        {
+            missingModulesText = string.Empty;
+            if (string.IsNullOrWhiteSpace(serverModulesCsv) || string.IsNullOrWhiteSpace(clientModulesCsv))
+            {
+                return true;
+            }
+
+            var clientSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in clientModulesCsv!.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string trimmed = raw.Trim();
+                if (!string.IsNullOrEmpty(trimmed)) clientSet.Add(trimmed);
+            }
+
+            List<string>? missing = null;
+            foreach (var raw in serverModulesCsv!.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string serverMod = raw.Trim();
+                if (string.IsNullOrEmpty(serverMod) || ClientOptionalOrCoreModules.Contains(serverMod)) continue;
+                if (!clientSet.Contains(serverMod))
+                {
+                    missing ??= new List<string>();
+                    missing.Add(string.Equals(serverMod, "NavalDLC", StringComparison.OrdinalIgnoreCase)
+                        ? "War Sails (NavalDLC)"
+                        : serverMod);
+                }
+            }
+
+            if (missing != null && missing.Count > 0)
+            {
+                missingModulesText = string.Join(", ", missing);
+                return false;
+            }
+
+            return true;
+        }
         public int TickRateHz { get; private set; } = 60;
         public int DisconnectTimeoutSec { get; private set; } = 60;
         public IReadOnlyDictionary<int, PlayerSession> Sessions => _sessions;
@@ -135,14 +191,8 @@ namespace CalradiaConnected.Network.Transport
 
         public void BroadcastExcept<T>(T packet, NetPeer? excludePeer, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : class, LiteNetLib.Utils.INetSerializable
         {
-            if (_netManager == null) return;
-            foreach (var session in _sessions.Values)
-            {
-                if (session.Peer != null && session.Peer != excludePeer)
-                {
-                    Router.Send(session.Peer, packet, deliveryMethod);
-                }
-            }
+            if (_netManager == null || _sessions.IsEmpty) return;
+            Router.SendExcept(_sessions.Values, excludePeer, packet, deliveryMethod);
         }
 
         public void SendTo<T>(int peerId, T packet, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : class, LiteNetLib.Utils.INetSerializable
@@ -210,6 +260,23 @@ namespace CalradiaConnected.Network.Transport
         {
             string username = string.IsNullOrWhiteSpace(req.PlayerName) ? $"Player_{peer.Id}" : req.PlayerName.Trim();
             string passwordHash = req.PasswordHash ?? string.Empty;
+
+            // -1. Validate protocol version & required save-bearing DLC / content modules BEFORE downloading 40 MB world save
+            if (!string.IsNullOrWhiteSpace(req.ModVersion) &&
+                !string.Equals(req.ModVersion, "1.0.0", StringComparison.OrdinalIgnoreCase) &&
+                !req.ModVersion.StartsWith("1.2", StringComparison.OrdinalIgnoreCase))
+            {
+                SendRejectResponse(peer,
+                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.2 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
+                return;
+            }
+
+            if (!ValidateClientModules(ActiveGameplayModulesCsv, req.ActiveModulesCsv, out string missingMods))
+            {
+                SendRejectResponse(peer,
+                    $"Mod / DLC Uyumsuzluğu!\nSunucuda aktif olup oyun başlatıcınızda (Launcher) kapalı veya eksik olan modlar:\n• {missingMods}\n\nLütfen bu modları etkinleştirip tekrar bağlanın.");
+                return;
+            }
 
             // 0. Validate Server (Lobby) Password if required
             if (!string.IsNullOrWhiteSpace(RequiredServerPassword))

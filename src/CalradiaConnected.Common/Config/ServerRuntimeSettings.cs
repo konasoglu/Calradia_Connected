@@ -57,6 +57,17 @@ namespace CalradiaConnected.Common.Config
         public bool HasReceivedServerSync { get; set; } = false;
         public string LastLoadedConfigPath { get; private set; } = string.Empty;
 
+        public void ResetToDefaults()
+        {
+            CharacterXpMultiplier = 1.0f;
+            SkillXpMultiplier = 1.0f;
+            PvpEnabled = true;
+            ArenaContinuousPracticeRespawn = false;
+            ArenaPvpDuelsEnabled = false;
+            IsLocalPlayerAdmin = false;
+            HasReceivedServerSync = false;
+        }
+
         public static string[] GetCandidateConfigDirs()
         {
             var myDocs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);

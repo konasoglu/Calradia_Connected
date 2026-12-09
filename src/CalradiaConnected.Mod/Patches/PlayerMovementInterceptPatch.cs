@@ -41,6 +41,10 @@ namespace CalradiaConnected.Mod.Patches
         [HarmonyPrefix]
         public static bool Prefix(ref bool __result)
         {
+            if (!ModContext.IsMultiplayerActive)
+            {
+                return true;
+            }
             __result = false;
             return false;
         }

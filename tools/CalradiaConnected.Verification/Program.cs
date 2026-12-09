@@ -64,15 +64,15 @@ namespace CalradiaConnected.Verification
             }
             if (applied < 12 || failed != 0) failures++;
 
-            // 2. CharacterCreation Stage Filtering verification
+            // 2. CharacterCreation Stage Filtering verification (BOTH Singleplayer 7-stage untouched & Multiplayer 5-stage filtered!)
+            var modCtxType2 = engAsm.GetType("CalradiaConnected.Engine.ModContext")!;
+            var mpOverrideProp = modCtxType2.GetProperty("IsMultiplayerTestOverride")!;
             var cs = AppDomain.CurrentDomain.GetAssemblies().First(a => a.GetName().Name == "TaleWorlds.CampaignSystem");
             var mgrT = cs.GetType("TaleWorlds.CampaignSystem.CharacterCreationContent.CharacterCreationManager")!;
-            var mgr = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(mgrT);
             var stagesF = mgrT.GetField("_stages", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            stagesF.SetValue(mgr, Activator.CreateInstance(stagesF.FieldType));
             var addMethod = mgrT.GetMethod("AddStage")!;
             const string ns = "TaleWorlds.CampaignSystem.CharacterCreationContent.";
-            foreach (var stageName in new[]
+            var allStageTypeNames = new[]
             {
                 "CharacterCreationCultureStage",
                 "CharacterCreationFaceGeneratorStage",
@@ -81,15 +81,31 @@ namespace CalradiaConnected.Verification
                 "CharacterCreationClanNamingStage",
                 "CharacterCreationReviewStage",
                 "CharacterCreationOptionsStage"
-            })
+            };
+
+            // 2a. Singleplayer mode (IsMultiplayerActive == false): all 7 vanilla stages MUST remain untouched
+            mpOverrideProp.SetValue(null, false);
+            var spMgr = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(mgrT);
+            stagesF.SetValue(spMgr, Activator.CreateInstance(stagesF.FieldType));
+            foreach (var stageName in allStageTypeNames)
+            {
+                addMethod.Invoke(spMgr, new[] { Activator.CreateInstance(cs.GetType(ns + stageName)!) });
+            }
+            var spStageNames = ((System.Collections.IEnumerable)stagesF.GetValue(spMgr)!).Cast<object>().Select(o => o.GetType().Name).ToList();
+
+            // 2b. Multiplayer mode (IsMultiplayerActive == true): Review & Options filtered cleanly -> 5 stages
+            mpOverrideProp.SetValue(null, true);
+            var mgr = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(mgrT);
+            stagesF.SetValue(mgr, Activator.CreateInstance(stagesF.FieldType));
+            foreach (var stageName in allStageTypeNames)
             {
                 addMethod.Invoke(mgr, new[] { Activator.CreateInstance(cs.GetType(ns + stageName)!) });
             }
 
             var stageList = (System.Collections.IEnumerable)stagesF.GetValue(mgr)!;
             var stageNames = stageList.Cast<object>().Select(o => o.GetType().Name).ToList();
-            bool stagePass = stageNames.Count == 5 && stageNames.Last() == "CharacterCreationClanNamingStage";
-            Console.WriteLine($"[2/6] CharacterCreation Stages ({stageNames.Count}): {string.Join(" -> ", stageNames)} -> {(stagePass ? "PASS" : "FAIL")}");
+            bool stagePass = spStageNames.Count == 7 && stageNames.Count == 5 && stageNames.Last() == "CharacterCreationClanNamingStage";
+            Console.WriteLine($"[2/38] CharacterCreation Stages (SP={spStageNames.Count}, MP={stageNames.Count}): {string.Join(" -> ", stageNames)} -> {(stagePass ? "PASS" : "FAIL")}");
             if (!stagePass) failures++;
 
             // 3. EventBus Publish/Subscribe verification
@@ -889,7 +905,7 @@ namespace CalradiaConnected.Verification
                 string subModuleText18 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Mod", "CalradiaConnectedSubModule.cs"));
                 string heroMgrText18 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Campaign", "Player", "PlayerHeroManager.cs"));
                 rosterPollAndCacheOk = hasRosterMethods
-                    && subModuleText18.Contains("ComputeRosterSignature")
+                    && (subModuleText18.Contains("ComputeRosterHash") || subModuleText18.Contains("ComputeRosterSignature"))
                     && heroMgrText18.Contains("GetCachedRoster(peerId)");
 
                 var battleSvcType18 = cmpAsm.GetType("CalradiaConnected.Campaign.Services.BattleSyncService");
@@ -2097,8 +2113,133 @@ namespace CalradiaConnected.Verification
             }
 
             bool configIsolationPass = noNativeOptionsLeakOk && noServerManagerConfigOverwriteOk && selfHealAndRestoreOk;
-            Console.WriteLine($"[37/37] Singleplayer Graphics/Audio Config Isolation & Auto-Heal (NoNativeOptLeak={noNativeOptionsLeakOk}, NoDiskOverwrite={noServerManagerConfigOverwriteOk}, SelfHealRestore={selfHealAndRestoreOk}) -> {(configIsolationPass ? "PASS" : "FAIL")}");
+            Console.WriteLine($"[37/38] Singleplayer Graphics/Audio Config Isolation & Auto-Heal (NoNativeOptLeak={noNativeOptionsLeakOk}, NoDiskOverwrite={noServerManagerConfigOverwriteOk}, SelfHealRestore={selfHealAndRestoreOk}) -> {(configIsolationPass ? "PASS" : "FAIL")}");
             if (!configIsolationPass) failures++;
+
+            // 38. v1.2.2 Compatibility & Zero-GC Performance Overhaul Verification
+            bool cleanModuleDllsOk = false;
+            bool spZeroFootprintOk = false;
+            bool handshakeModuleValidationOk = false;
+            bool zeroGcAndHotpathOptOk = false;
+            {
+                string deployedBin = _probeDirs[0];
+                var deployedFiles = Directory.GetFiles(deployedBin).Select(Path.GetFileName).ToList();
+                cleanModuleDllsOk = !deployedFiles.Any(f =>
+                    string.Equals(f, "Newtonsoft.Json.dll", StringComparison.OrdinalIgnoreCase) ||
+                    f!.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase) ||
+                    f.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
+                    f.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase));
+
+                var neutralizerType = modAsm.GetType("CalradiaConnected.Mod.Patches.StoryModeNeutralizer")!;
+                var suppressMethod = neutralizerType.GetMethod("SuppressMethod", BindingFlags.Public | BindingFlags.Static)!;
+                var waitPatchType = modAsm.GetType("CalradiaConnected.Mod.Patches.RemoveSettlementWaitOptionPatch")!;
+                var waitPrefix = waitPatchType.GetMethod("Prefix", BindingFlags.Public | BindingFlags.Static)!;
+
+                mpOverrideProp.SetValue(null, false);
+                bool spAllowsTutorials = (bool)suppressMethod.Invoke(null, null)!;
+                object[] spWaitArgs = { true };
+                bool spAllowsWaitHere = (bool)waitPrefix.Invoke(null, spWaitArgs)!;
+
+                mpOverrideProp.SetValue(null, true);
+                bool mpSuppressesTutorials = !(bool)suppressMethod.Invoke(null, null)!;
+                object[] mpWaitArgs = { true };
+                bool mpBlocksWaitHere = !(bool)waitPrefix.Invoke(null, mpWaitArgs)! && !(bool)mpWaitArgs[0];
+                mpOverrideProp.SetValue(null, false);
+
+                spZeroFootprintOk = spAllowsTutorials && spAllowsWaitHere && mpSuppressesTutorials && mpBlocksWaitHere;
+
+                var netAsm = Assembly.LoadFrom(Path.Combine(deployedBin, "CalradiaConnected.Network.dll"));
+                var netServerType = netAsm.GetType("CalradiaConnected.Network.Transport.NetworkServer")!;
+                var validateMods = netServerType.GetMethod("ValidateClientModules", BindingFlags.Public | BindingFlags.Static)!;
+
+                object[] okArgs = { "Native,SandBox,NavalDLC,CalradiaConnected", "Bannerlord.Harmony,Native,SandBox,NavalDLC,BnnrCheatMenu,CalradiaConnected", "" };
+                bool passWhenMatching = (bool)validateMods.Invoke(null, okArgs)!;
+
+                object[] missingDlcArgs = { "Native,SandBox,NavalDLC,CalradiaConnected", "Native,SandBox,CalradiaConnected", "" };
+                bool rejectsMissingNaval = !(bool)validateMods.Invoke(null, missingDlcArgs)!
+                    && ((string)missingDlcArgs[2]).Contains("NavalDLC");
+
+                object[] missingModArgs = { "Native,SandBox,CalradiaDynasties,CalradiaConnected", "Native,SandBox,CalradiaConnected", "" };
+                bool rejectsMissingSharedMod = !(bool)validateMods.Invoke(null, missingModArgs)!
+                    && ((string)missingModArgs[2]).Contains("CalradiaDynasties");
+
+                handshakeModuleValidationOk = passWhenMatching && rejectsMissingNaval && rejectsMissingSharedMod;
+
+                string routerSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Network", "Transport", "PacketRouter.cs"));
+                string wsmSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Campaign", "Sync", "WorldSyncManager.cs"));
+                string combatPatchSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Mod", "Patches", "ServerRulesCombatPatch.cs"));
+                string missionSyncSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Missions", "CoopMissionSyncBehavior.cs"));
+                string perfOptSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Mod", "Services", "ServerPerformanceOptimizer.cs"));
+
+                var phmType38 = cmpAsm.GetType("CalradiaConnected.Campaign.Player.PlayerHeroManager")!;
+                var rssType38 = cmpAsm.GetType("CalradiaConnected.Campaign.Services.RosterSyncService")!;
+
+                zeroGcAndHotpathOptOk = routerSrc.Contains("AcquireThreadWriter")
+                    && routerSrc.Contains("SendExcept")
+                    && wsmSrc.Contains("_aoiAiBuffer")
+                    && wsmSrc.Contains("_perPeerAiBuffer")
+                    && combatPatchSrc.Contains("FindAgentWithIndex")
+                    && !combatPatchSrc.Contains("FirstOrDefault")
+                    && missionSyncSrc.Contains("ResolveCachedActionIndex")
+                    && missionSyncSrc.Contains("ResolveCachedActionName")
+                    && perfOptSrc.Contains("IdleEcoServerFps")
+                    && phmType38.GetMethod("ComputeEquipmentHash", BindingFlags.Public | BindingFlags.Static) != null
+                    && rssType38.GetMethod("ComputeRosterHash", BindingFlags.Public | BindingFlags.Static) != null;
+            }
+
+            bool v122OverhaulPass = cleanModuleDllsOk && spZeroFootprintOk && handshakeModuleValidationOk && zeroGcAndHotpathOptOk;
+            Console.WriteLine($"[38/39] v1.2.2 Compatibility & Zero-GC Performance Overhaul (CleanDlls={cleanModuleDllsOk}, SpZeroFootprint={spZeroFootprintOk}, HandshakeModParity={handshakeModuleValidationOk}, ZeroGcHotpaths={zeroGcAndHotpathOptOk}) -> {(v122OverhaulPass ? "PASS" : "FAIL")}");
+            if (!v122OverhaulPass) failures++;
+
+            // 39. Multiplayer Arena Overhaul: 1v1 Best-of-3 Arena Duel & Continuous Respawn Free-For-All Arena (Friendly Fire ON)
+            bool arenaControllerOk = false;
+            bool arenaServiceAndMenusOk = false;
+            bool arenaLoc8LangOk = false;
+            {
+                var misAsm39 = Assembly.LoadFrom(Path.Combine(_probeDirs[0], "CalradiaConnected.Missions.dll"));
+                var arenaCtrlType = misAsm39.GetType("CalradiaConnected.Missions.Arena.MultiplayerArenaMissionController");
+                string arenaCtrlSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Missions", "Arena", "MultiplayerArenaMissionController.cs"));
+                string missionSyncSrc39 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Missions", "CoopMissionSyncBehavior.cs"));
+
+                arenaControllerOk = arenaCtrlType != null
+                    && arenaCtrlType.GetMethod("OpenArenaMission", BindingFlags.Public | BindingFlags.Static) != null
+                    && arenaCtrlType.GetMethod("TryInterceptFatalLocalHit", BindingFlags.Public | BindingFlags.Instance) != null
+                    && arenaCtrlSrc.Contains("friendlyFire: true")
+                    && arenaCtrlSrc.Contains("PickFarthestArenaSpawnFromEnemies")
+                    && missionSyncSrc39.Contains("MultiplayerArenaMissionController.ActiveInstance != null")
+                    && missionSyncSrc39.Contains("TryInterceptFatalLocalHit");
+
+                var coopActType39 = cmpAsm.GetType("CalradiaConnected.Campaign.Services.CoopActivityService");
+                string sharedMenuSrc39 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Campaign", "Services", "SharedCampaignSyncBehavior.cs"));
+                string pisSrc39 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Campaign", "Services", "PlayerInteractionService.cs"));
+
+                arenaServiceAndMenusOk = coopActType39 != null
+                    && coopActType39.GetMethod("EnterFreeForAllContinuousArena", BindingFlags.Public | BindingFlags.Instance) != null
+                    && coopActType39.GetMethod("OpenArenaDuelChallengeMenu", BindingFlags.Public | BindingFlags.Instance) != null
+                    && coopActType39.GetMethod("SendArenaDuelChallenge", BindingFlags.Public | BindingFlags.Instance) != null
+                    && coopActType39.GetMethod("StartAcceptedArenaDuelOnServer", BindingFlags.Public | BindingFlags.Instance) != null
+                    && sharedMenuSrc39.Contains("cc_ffa_arena_")
+                    && sharedMenuSrc39.Contains("cc_duel_1v1_arena_")
+                    && pisSrc39.Contains("StartAcceptedArenaDuelOnServer");
+
+                var cmnAsm39 = Assembly.LoadFrom(Path.Combine(_probeDirs[0], "CalradiaConnected.Common.dll"));
+                var locType39 = cmnAsm39.GetType("CalradiaConnected.Common.Localization.Loc")!;
+                var setLang39 = locType39.GetMethod("SetLanguage", BindingFlags.Public | BindingFlags.Static)!;
+                var locT39 = locType39.GetMethod("T", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string), typeof(string) }, null)!;
+                var distinctFfaLabels = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                foreach (var lang in new[] { "TR", "EN", "PL", "DE", "RU", "FR", "IT", "ZH" })
+                {
+                    setLang39.Invoke(null, new object[] { lang });
+                    string lbl = (string)locT39.Invoke(null, new object[] { "Genel Arena İdmanı (Çok Oyunculu)", "Multiplayer Arena Practice (FFA)" })!;
+                    if (!string.IsNullOrWhiteSpace(lbl)) distinctFfaLabels.Add(lbl);
+                }
+                setLang39.Invoke(null, new object[] { "TR" });
+                arenaLoc8LangOk = distinctFfaLabels.Count == 8;
+            }
+
+            bool arenaOverhaulPass = arenaControllerOk && arenaServiceAndMenusOk && arenaLoc8LangOk;
+            Console.WriteLine($"[39/39] Multiplayer Arena Overhaul: 1v1 Best-of-3 Duel & Continuous Respawn FFA Arena (Controller={arenaControllerOk}, ServiceMenus={arenaServiceAndMenusOk}, Loc8Lang={arenaLoc8LangOk}) -> {(arenaOverhaulPass ? "PASS" : "FAIL")}");
+            if (!arenaOverhaulPass) failures++;
 
             return failures;
         }

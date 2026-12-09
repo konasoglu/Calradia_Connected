@@ -15,6 +15,7 @@ namespace CalradiaConnected.Mod.Patches
     {
         public static void Prefix(HeroDeveloper __instance, SkillObject skill, ref float rawXp)
         {
+            if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive) return;
             try
             {
                 if (__instance == null || rawXp <= 0f) return;
@@ -38,6 +39,7 @@ namespace CalradiaConnected.Mod.Patches
     {
         public static void Prefix(HeroDeveloper __instance, ref float rawXp)
         {
+            if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive) return;
             try
             {
                 if (__instance == null || rawXp <= 0f) return;

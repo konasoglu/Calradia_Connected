@@ -1,13 +1,35 @@
 ﻿using System;
+using System.Collections.Generic;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using CalradiaConnected.Common.Packets;
+using CalradiaConnected.Network.Session;
 
 namespace CalradiaConnected.Network.Transport
 {
     public class PacketRouter
     {
+        private const int MaxPooledWriterCapacity = 65536;
+
+        [ThreadStatic]
+        private static NetDataWriter? _threadWriter;
+
         private readonly NetPacketProcessor _processor = new NetPacketProcessor();
+
+        private static NetDataWriter AcquireThreadWriter()
+        {
+            var writer = _threadWriter;
+            if (writer == null || (writer.Data != null && writer.Data.Length > MaxPooledWriterCapacity))
+            {
+                writer = new NetDataWriter(true, 1024);
+                _threadWriter = writer;
+            }
+            else
+            {
+                writer.Reset();
+            }
+            return writer;
+        }
 
         public PacketRouter()
         {
@@ -71,16 +93,36 @@ namespace CalradiaConnected.Network.Transport
 
         public void Send<T>(NetPeer peer, T packet, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : class, INetSerializable
         {
-            var writer = new NetDataWriter();
+            var writer = AcquireThreadWriter();
             _processor.WriteNetSerializable(writer, ref packet);
-            peer.Send(writer, deliveryMethod);
+            peer.Send(writer.Data, 0, writer.Length, deliveryMethod);
         }
 
         public void SendAll<T>(NetManager netManager, T packet, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : class, INetSerializable
         {
-            var writer = new NetDataWriter();
+            var writer = AcquireThreadWriter();
             _processor.WriteNetSerializable(writer, ref packet);
-            netManager.SendToAll(writer, deliveryMethod);
+            netManager.SendToAll(writer.Data, 0, writer.Length, deliveryMethod);
+        }
+
+        /// <summary>
+        /// Serializes the packet strictly ONCE into a thread-local buffer and dispatches raw bytes to all connected peers except excludePeer.
+        /// </summary>
+        public void SendExcept<T>(IEnumerable<PlayerSession> sessions, NetPeer? excludePeer, T packet, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : class, INetSerializable
+        {
+            var writer = AcquireThreadWriter();
+            _processor.WriteNetSerializable(writer, ref packet);
+            byte[] buf = writer.Data;
+            int len = writer.Length;
+
+            foreach (var session in sessions)
+            {
+                var peer = session.Peer;
+                if (peer != null && peer != excludePeer && peer.ConnectionState == ConnectionState.Connected)
+                {
+                    peer.Send(buf, 0, len, deliveryMethod);
+                }
+            }
         }
 
         public void ReadPacket(NetPacketReader reader, NetPeer peer)

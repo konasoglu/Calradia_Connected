@@ -108,6 +108,41 @@ namespace CalradiaConnected.Campaign.Services
             }
         }
 
+        /// <summary>
+        /// Zero-allocation 64-bit FNV-1a structural hash of Hero gold/renown/HP + MemberRoster + ItemRoster version for 2.5 Hz polling.
+        /// </summary>
+        public static ulong ComputeRosterHash(Hero? hero, MobileParty? party)
+        {
+            if (hero == null || party?.MemberRoster == null) return 0UL;
+            const ulong prime = 1099511628211UL;
+            ulong hash = 14695981039346656037UL;
+
+            unchecked
+            {
+                hash = (hash ^ (ulong)hero.Gold) * prime;
+                hash = (hash ^ (ulong)(int)(hero.Clan?.Renown ?? 0f)) * prime;
+                hash = (hash ^ (ulong)(int)(hero.Clan?.Influence ?? 0f)) * prime;
+                hash = (hash ^ (ulong)hero.HitPoints) * prime;
+                hash = (hash ^ (ulong)hero.MaxHitPoints) * prime;
+                hash = (hash ^ (ulong)party.MemberRoster.TotalManCount) * prime;
+                hash = (hash ^ (ulong)party.MemberRoster.TotalWounded) * prime;
+                hash = (hash ^ (ulong)(party.ItemRoster?.Count ?? 0)) * prime;
+                hash = (hash ^ (ulong)(party.ItemRoster?.VersionNo ?? 0)) * prime;
+
+                int count = party.MemberRoster.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var elem = party.MemberRoster.GetElementCopyAtIndex(i);
+                    if (elem.Character == null || elem.Character == hero.CharacterObject || elem.Number <= 0) continue;
+                    hash = (hash ^ (ulong)(elem.Character.Id.InternalValue ^ (uint)(elem.Character.StringId?.GetHashCode() ?? 0))) * prime;
+                    hash = (hash ^ (ulong)elem.Number) * prime;
+                    hash = (hash ^ (ulong)elem.WoundedNumber) * prime;
+                }
+            }
+
+            return hash;
+        }
+
         public static string ComputeRosterSignature(Hero? hero, MobileParty? party)
         {
             if (hero == null || party?.MemberRoster == null) return string.Empty;

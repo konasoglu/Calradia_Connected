@@ -141,8 +141,20 @@ namespace CalradiaConnected.Campaign.Identity
                 return cached;
             }
 
-            var found = campaign.CampaignObjectManager?.Find<Hero>(heroId)
-                        ?? campaign.AliveHeroes?.FirstOrDefault(h => h != null && h.StringId == heroId);
+            var found = campaign.CampaignObjectManager?.Find<Hero>(heroId);
+            if (found == null && campaign.AliveHeroes != null)
+            {
+                var alive = campaign.AliveHeroes;
+                for (int i = 0; i < alive.Count; i++)
+                {
+                    var h = alive[i];
+                    if (h != null && string.Equals(h.StringId, heroId, StringComparison.Ordinal))
+                    {
+                        found = h;
+                        break;
+                    }
+                }
+            }
             if (found != null)
             {
                 _heroes[heroId!] = found;
@@ -164,8 +176,20 @@ namespace CalradiaConnected.Campaign.Identity
                 return cached;
             }
 
-            var found = campaign.CampaignObjectManager?.Find<MobileParty>(partyId)
-                        ?? MobileParty.All?.FirstOrDefault(p => p != null && p.StringId == partyId);
+            var found = campaign.CampaignObjectManager?.Find<MobileParty>(partyId);
+            if (found == null && MobileParty.All != null)
+            {
+                var all = MobileParty.All;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var p = all[i];
+                    if (p != null && string.Equals(p.StringId, partyId, StringComparison.Ordinal))
+                    {
+                        found = p;
+                        break;
+                    }
+                }
+            }
 
             if (found == null && TryExtractPeerId(partyId, out int peerId))
             {
@@ -195,8 +219,20 @@ namespace CalradiaConnected.Campaign.Identity
             }
 
             var found = campaign.CampaignObjectManager?.Find<Settlement>(settlementId)
-                        ?? campaign.ObjectManager?.GetObject<Settlement>(settlementId)
-                        ?? Settlement.All?.FirstOrDefault(s => s != null && s.StringId == settlementId);
+                        ?? campaign.ObjectManager?.GetObject<Settlement>(settlementId);
+            if (found == null && Settlement.All != null)
+            {
+                var all = Settlement.All;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var s = all[i];
+                    if (s != null && string.Equals(s.StringId, settlementId, StringComparison.Ordinal))
+                    {
+                        found = s;
+                        break;
+                    }
+                }
+            }
 
             if (found != null)
             {
@@ -218,8 +254,20 @@ namespace CalradiaConnected.Campaign.Identity
             }
 
             var found = campaign.CampaignObjectManager?.Find<Clan>(clanId)
-                        ?? campaign.ObjectManager?.GetObject<Clan>(clanId)
-                        ?? Clan.All?.FirstOrDefault(c => c != null && c.StringId == clanId);
+                        ?? campaign.ObjectManager?.GetObject<Clan>(clanId);
+            if (found == null && Clan.All != null)
+            {
+                var all = Clan.All;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var c = all[i];
+                    if (c != null && string.Equals(c.StringId, clanId, StringComparison.Ordinal))
+                    {
+                        found = c;
+                        break;
+                    }
+                }
+            }
 
             if (found != null)
             {
@@ -241,8 +289,20 @@ namespace CalradiaConnected.Campaign.Identity
             }
 
             var found = campaign.CampaignObjectManager?.Find<Kingdom>(kingdomId)
-                        ?? campaign.ObjectManager?.GetObject<Kingdom>(kingdomId)
-                        ?? Kingdom.All?.FirstOrDefault(k => k != null && k.StringId == kingdomId);
+                        ?? campaign.ObjectManager?.GetObject<Kingdom>(kingdomId);
+            if (found == null && Kingdom.All != null)
+            {
+                var all = Kingdom.All;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var k = all[i];
+                    if (k != null && string.Equals(k.StringId, kingdomId, StringComparison.Ordinal))
+                    {
+                        found = k;
+                        break;
+                    }
+                }
+            }
 
             if (found != null)
             {

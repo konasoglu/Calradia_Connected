@@ -12,15 +12,17 @@ namespace CalradiaConnected.Common.Packets
         public string PasswordHash { get; set; } = string.Empty;
         public string ServerPassword { get; set; } = string.Empty;
         public string AuthToken { get; set; } = string.Empty;
+        public string ActiveModulesCsv { get; set; } = string.Empty;
 
         public void Serialize(NetDataWriter writer)
         {
-            writer.Put(ModVersion);
-            writer.Put(PlayerId);
-            writer.Put(PlayerName);
+            writer.Put(ModVersion ?? string.Empty);
+            writer.Put(PlayerId ?? string.Empty);
+            writer.Put(PlayerName ?? string.Empty);
             writer.Put(PasswordHash ?? string.Empty);
             writer.Put(ServerPassword ?? string.Empty);
             writer.Put(AuthToken ?? string.Empty);
+            writer.Put(ActiveModulesCsv ?? string.Empty);
         }
 
         public void Deserialize(NetDataReader reader)
@@ -31,6 +33,7 @@ namespace CalradiaConnected.Common.Packets
             PasswordHash = reader.GetString();
             ServerPassword = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
             AuthToken = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
+            ActiveModulesCsv = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
         }
     }
 

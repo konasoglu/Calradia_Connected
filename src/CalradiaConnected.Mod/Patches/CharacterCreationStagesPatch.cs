@@ -20,10 +20,15 @@ namespace CalradiaConnected.Mod.Patches
             {
                 try
                 {
-                    // Block Review and Difficulty (Options) stages completely
+                    if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive)
+                    {
+                        return true;
+                    }
+
+                    // Block Review and Difficulty (Options) stages in multiplayer while preserving custom modded stages
                     if (stage is CharacterCreationOptionsStage || stage is CharacterCreationReviewStage)
                     {
-                        return false; // Do not add to stages list
+                        return false;
                     }
                 }
                 catch (Exception ex)
@@ -42,9 +47,13 @@ namespace CalradiaConnected.Mod.Patches
             {
                 try
                 {
+                    if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive)
+                    {
+                        return;
+                    }
+
                     if (__instance.CharacterCreationManager != null)
                     {
-                        // Extra safety net: prune any Review or Options stages that might have slipped through
                         while (__instance.CharacterCreationManager.RemoveStage<CharacterCreationOptionsStage>()) { }
                         while (__instance.CharacterCreationManager.RemoveStage<CharacterCreationReviewStage>()) { }
                     }
@@ -64,6 +73,11 @@ namespace CalradiaConnected.Mod.Patches
             {
                 try
                 {
+                    if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive)
+                    {
+                        return true;
+                    }
+
                     characterCreationManager.AddStage(new CharacterCreationCultureStage());
                     characterCreationManager.AddStage(new CharacterCreationFaceGeneratorStage());
                     characterCreationManager.AddStage(new CharacterCreationNarrativeStage());

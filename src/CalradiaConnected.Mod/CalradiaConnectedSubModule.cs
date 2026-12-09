@@ -16,7 +16,6 @@ using CalradiaConnected.Missions;
 using CalradiaConnected.Network.Transport;
 using HarmonyLib;
 using LiteNetLib;
-using Microsoft.Extensions.DependencyInjection;
 using SandBox;
 using TaleWorldsCampaign = TaleWorlds.CampaignSystem.Campaign;
 using TaleWorlds.CampaignSystem;
@@ -47,6 +46,39 @@ namespace CalradiaConnected.Mod
         private readonly Services.ServerIpcHost _ipcHost = new Services.ServerIpcHost();
 
         public static bool IsServerProcess { get; private set; }
+        private static bool _harmonyResolverInstalled;
+
+        static CalradiaConnectedSubModule()
+        {
+            InstallSharedHarmonyResolverOnce();
+        }
+
+        private static void InstallSharedHarmonyResolverOnce()
+        {
+            if (_harmonyResolverInstalled) return;
+            _harmonyResolverInstalled = true;
+            AppDomain.CurrentDomain.AssemblyResolve += (_, args) =>
+            {
+                try
+                {
+                    if (args?.Name == null || !args.Name.StartsWith("0Harmony,", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
+
+                    // Reuse an already-loaded 0Harmony assembly (e.g. from Bannerlord.Harmony) to prevent duplicate TypeIdentity conflicts
+                    foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+                    {
+                        if (string.Equals(loaded.GetName().Name, "0Harmony", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return loaded;
+                        }
+                    }
+                }
+                catch { }
+                return null;
+            };
+        }
 
         private bool _menuOptionRegistered = false;
         private bool _patchesInstalled = false;
@@ -59,10 +91,10 @@ namespace CalradiaConnected.Mod
         private bool _campaignChatModalOpen = false;
         private bool _executionDialogShown = false;
         private float _equipmentPollTimer = 0f;
-        private string _lastLocalEquipmentSignature = string.Empty;
+        private ulong _lastLocalEquipmentHash = 0UL;
         private float _rosterPollTimer = 0f;
         private float _rosterHeartbeatTimer = 0f;
-        private string _lastLocalRosterSignature = string.Empty;
+        private ulong _lastLocalRosterHash = 0UL;
         private float _fleetPollTimer = 0f;
         private string _lastLocalFleetSignature = string.Empty;
         private float _ipcCacheTimer = 0f;
@@ -131,6 +163,20 @@ namespace CalradiaConnected.Mod
             catch { }
         }
 
+        private static string GetLoadedBannerlordModulesCsv()
+        {
+            try
+            {
+                var names = TaleWorlds.Engine.Utilities.GetModulesNames();
+                if (names != null && names.Length > 0)
+                {
+                    return string.Join(",", names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()));
+                }
+            }
+            catch { }
+            return string.Empty;
+        }
+
         private static string? TryReadBannerlordConfigLanguageFromDisk()
         {
             try
@@ -169,6 +215,7 @@ namespace CalradiaConnected.Mod
                 var args = Environment.GetCommandLineArgs();
                 _isServerProcess = args.Any(a => string.Equals(a, "/server", StringComparison.OrdinalIgnoreCase));
                 IsServerProcess = _isServerProcess;
+                ModContext.IsServerProcess = _isServerProcess;
                 if (_isServerProcess)
                 {
                     Services.ServerPerformanceOptimizer.Instance.ApplyStartupThrottles();
@@ -197,20 +244,16 @@ namespace CalradiaConnected.Mod
                     _serverPort = p;
                 }
 
-                // Setup Dependency Injection Container
-                var services = new ServiceCollection();
-
+                // Direct zero-overhead singleton wiring (eliminates 100,000+ DI ServiceProvider lookups/sec in Harmony patches)
                 _dispatcher = new GameThreadDispatcher();
                 var eventBus = new EventBus();
-                services.AddSingleton<IEngineDispatcher>(_dispatcher);
-                services.AddSingleton<IEventBus>(eventBus);
-                services.AddSingleton<INetworkServer, NetworkServer>();
-                services.AddSingleton<INetworkClient, NetworkClient>();
+                _server = new NetworkServer();
+                _client = new NetworkClient();
 
-                var serviceProvider = services.BuildServiceProvider();
-
-                _server = serviceProvider.GetRequiredService<INetworkServer>();
-                _client = serviceProvider.GetRequiredService<INetworkClient>();
+                string loadedModulesCsv = GetLoadedBannerlordModulesCsv();
+                _server.ActiveGameplayModulesCsv = loadedModulesCsv;
+                _client.LocalActiveModulesCsv = loadedModulesCsv;
+                _client.ClientModVersion = ModContext.CurrentModVersion;
 
                 if (_isServerProcess)
                 {
@@ -251,15 +294,24 @@ namespace CalradiaConnected.Mod
                 }
                 ModContext.ActiveServerSaveName = ModContext.SanitizeSaveFileName(chosenSaveTitle);
 
-                ModContext.Initialize(serviceProvider, _dispatcher, eventBus);
+                ModContext.Initialize(_server, _client, _dispatcher, eventBus);
                 PlayerHeroManager.Instance.EnsureEventSubscriptions();
                 Patches.MoveOrderDebouncer.EnsureSubscribed();
                 SettlementSyncService.Instance.EnsureSubscribed();
                 RosterSyncService.Instance.EnsureSubscribed();
                 SiegeSyncService.Instance.EnsureSubscribed();
                 BattleSyncService.Instance.EnsureSubscribed();
+                CoopActivityService.Instance.EnsureSubscribed();
 
                 ModContext.Events.Subscribe<HeroExecutionReceivedEvent>(OnHeroExecutionReceived);
+                ModContext.Events.Subscribe<MultiplayerArenaSessionUpdatedEvent>(evt =>
+                {
+                    if (evt == null || _isServerProcess || !ModContext.IsClientConnected) return;
+                    if (evt.IsActive && evt.LaunchMissionNow)
+                    {
+                        Missions.Arena.MultiplayerArenaMissionController.OpenArenaMission(evt, evt.ArenaSceneName);
+                    }
+                });
                 ModContext.Events.Subscribe<CoopBattleSessionUpdatedEvent>(evt =>
                 {
                     if (evt == null) return;
@@ -490,6 +542,7 @@ namespace CalradiaConnected.Mod
                     CampaignTimeSyncBehavior.Instance?.BroadcastServerTime();
                     KingdomDiplomacySyncService.Instance.SendFullStateToPeer(packet.PeerId);
                     _worldSync.SendFullWorldSyncToPeer(packet.PeerId);
+                    CoopActivityService.Instance.SendActiveArenaStateToPeer(packet.PeerId);
                 });
 
                 _server.Router.Subscribe<Common.Packets.KingdomDiplomacySyncPacket>((packet, peer) =>
@@ -1116,6 +1169,7 @@ namespace CalradiaConnected.Mod
             }
 
             PlayerHeroManager.Instance.ResetForNewSession();
+            ModContext.IsClientSessionActive = true;
             _executionDialogShown = false;
 
             UI.ClientLoginManager.Instance.SetStatus(Loc.F("⟳ {0}:{1} sunucusuna bağlanılıyor, şifre doğrulanıyor...", "⟳ Connecting to {0}:{1}, verifying credentials...", host, port));
@@ -1136,9 +1190,10 @@ namespace CalradiaConnected.Mod
                 {
                     if (!resp.Success)
                     {
+                        ModContext.IsClientSessionActive = false;
                         UI.ClientLoginManager.Instance.SetStatus(Loc.F("✗ GİRİŞ REDDEDİLDİ: {0}", "✗ LOGIN REJECTED: {0}", resp.Reason));
                         InformationManager.ShowInquiry(new InquiryData(
-                            Loc.T("Şifre / Giriş Doğrulama Hatası", "Authentication Error"),
+                            Loc.T("Giriş / Uyum Doğrulama Hatası", "Login / Compatibility Error"),
                             Loc.F("Sunucu bağlantısı reddedildi:\n\n{0}", "Server connection rejected:\n\n{0}", resp.Reason),
                             true, false, Loc.T("Tamam", "OK"), null, null, null));
                         return;
@@ -1161,6 +1216,7 @@ namespace CalradiaConnected.Mod
             {
                 if (handled) return;
                 handled = true;
+                ModContext.IsClientSessionActive = false;
                 client.OnConnected -= onConnectedHandler;
                 client.OnDisconnected -= onDisconnectedHandler;
 
@@ -1677,6 +1733,15 @@ namespace CalradiaConnected.Mod
         {
             try
             {
+                if (!_isServerProcess)
+                {
+                    ModContext.IsClientSessionActive = false;
+                    if (_client != null && _client.IsConnected)
+                    {
+                        _client.Disconnect();
+                    }
+                    Common.Config.ServerRuntimeSettings.Current.ResetToDefaults();
+                }
                 ServerGameRulesService.Instance.RestoreOriginalBannerlordConfig();
             }
             catch { }
@@ -1847,7 +1912,8 @@ namespace CalradiaConnected.Mod
             base.InitializeGameStarter(game, starterObject);
             SyncLanguageFromBannerlord();
 
-            if (starterObject is CampaignGameStarter campaignStarter)
+            // Zero-footprint Singleplayer mode: only attach multiplayer behaviors when launching Server or connected Client!
+            if (ModContext.IsMultiplayerActive && starterObject is CampaignGameStarter campaignStarter)
             {
                 campaignStarter.AddBehavior(new PlayerStarterProgressionBehavior());
                 campaignStarter.AddBehavior(new CampaignTimeSyncBehavior());
@@ -1858,6 +1924,12 @@ namespace CalradiaConnected.Mod
         protected override void OnApplicationTick(float dt)
         {
             base.OnApplicationTick(dt);
+
+            // Zero-overhead Singleplayer fast-exit when neither Server nor Client session is active
+            if (!_isServerProcess && !ModContext.IsMultiplayerActive && (_dispatcher == null || !_dispatcher.HasPending))
+            {
+                return;
+            }
 
             try
             {
@@ -2005,10 +2077,10 @@ namespace CalradiaConnected.Mod
                         if (_equipmentPollTimer >= 0.20f)
                         {
                             _equipmentPollTimer = 0f;
-                            string eqSig = PlayerHeroManager.SerializeAllEquipments(Hero.MainHero);
-                            if (!string.Equals(eqSig, _lastLocalEquipmentSignature, StringComparison.Ordinal))
+                            ulong eqHash = PlayerHeroManager.ComputeEquipmentHash(Hero.MainHero);
+                            if (eqHash != _lastLocalEquipmentHash)
                             {
-                                _lastLocalEquipmentSignature = eqSig;
+                                _lastLocalEquipmentHash = eqHash;
                                 ModContext.Events.Publish(new LocalRosterChangedEvent { Reason = "LiveEquipmentChanged" });
                             }
                         }
@@ -2018,12 +2090,11 @@ namespace CalradiaConnected.Mod
                         if (_rosterPollTimer >= 0.40f && MobileParty.MainParty != null)
                         {
                             _rosterPollTimer = 0f;
-                            string rosterSig = RosterSyncService.ComputeRosterSignature(Hero.MainHero, MobileParty.MainParty);
-                            if (!string.Equals(rosterSig, _lastLocalRosterSignature, StringComparison.Ordinal) ||
-                                _rosterHeartbeatTimer >= 5.0f)
+                            ulong rosterHash = RosterSyncService.ComputeRosterHash(Hero.MainHero, MobileParty.MainParty);
+                            if (rosterHash != _lastLocalRosterHash || _rosterHeartbeatTimer >= 5.0f)
                             {
                                 _rosterHeartbeatTimer = 0f;
-                                _lastLocalRosterSignature = rosterSig;
+                                _lastLocalRosterHash = rosterHash;
                                 ModContext.Events.Publish(new LocalRosterChangedEvent { Reason = "LiveRosterOrGoldChanged" });
                             }
                         }
@@ -2080,7 +2151,7 @@ namespace CalradiaConnected.Mod
                 else if (ModContext.IsClientConnected && isGameStarted)
                 {
                     RosterSyncService.Instance.FlushPendingRosters();
-                    _lastLocalRosterSignature = string.Empty;
+                    _lastLocalRosterHash = 0UL;
                     _rosterHeartbeatTimer = 99f;
                     _rosterForceResyncTimer = 99f;
                 }
@@ -2144,7 +2215,7 @@ namespace CalradiaConnected.Mod
                         PlayerHeroManager.Instance.IsCharacterInitialized)
                     {
                         _rosterForceResyncTimer = 0f;
-                        _lastLocalRosterSignature = string.Empty;
+                        _lastLocalRosterHash = 0UL;
                         _rosterHeartbeatTimer = 99f;
                     }
 

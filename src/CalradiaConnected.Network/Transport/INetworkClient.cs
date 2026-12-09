@@ -9,6 +9,8 @@ namespace CalradiaConnected.Network.Transport
         bool IsConnected { get; }
         int LocalPeerId { get; }
         int Ping { get; }
+        string ClientModVersion { get; set; }
+        string LocalActiveModulesCsv { get; set; }
         PacketRouter Router { get; }
 
         event Action<HandshakeResponsePacket>? OnConnected;

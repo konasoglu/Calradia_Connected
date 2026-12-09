@@ -19,6 +19,8 @@ namespace CalradiaConnected.Network.Transport
         public bool IsConnected => _serverPeer != null && _serverPeer.ConnectionState == ConnectionState.Connected;
         public int LocalPeerId { get; private set; }
         public int Ping => _serverPeer?.Ping ?? 0;
+        public string ClientModVersion { get; set; } = "1.2.2";
+        public string LocalActiveModulesCsv { get; set; } = string.Empty;
         public PacketRouter Router { get; } = new PacketRouter();
 
         public event Action<HandshakeResponsePacket>? OnConnected;
@@ -106,15 +108,16 @@ namespace CalradiaConnected.Network.Transport
         {
             _serverPeer = peer;
 
-            // Send HandshakeRequest immediately with credentials
+            // Send HandshakeRequest immediately with credentials, protocol version & active modules list
             var handshake = new HandshakeRequestPacket
             {
-                ModVersion = "1.0.0",
+                ModVersion = string.IsNullOrWhiteSpace(ClientModVersion) ? "1.2.2" : ClientModVersion,
                 PlayerId = _playerId,
                 PlayerName = _playerName,
                 PasswordHash = _passwordHash,
                 ServerPassword = _serverPassword,
-                AuthToken = string.Empty
+                AuthToken = string.Empty,
+                ActiveModulesCsv = LocalActiveModulesCsv ?? string.Empty
             };
 
             Router.Send(peer, handshake, DeliveryMethod.ReliableOrdered);

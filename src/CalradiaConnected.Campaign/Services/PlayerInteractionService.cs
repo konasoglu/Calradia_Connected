@@ -3085,51 +3085,29 @@ namespace CalradiaConnected.Campaign.Services
 
                             if (packet.OptionKey == "accept_duel")
                             {
-                                float initPower = (initHero?.Level ?? 10) * 3f + (initHero?.HitPoints ?? 100) + MBRandom.RandomFloatRanged(0f, 35f);
-                                float targPower = (targHero?.Level ?? 10) * 3f + (targHero?.HitPoints ?? 100) + MBRandom.RandomFloatRanged(0f, 35f);
-                                bool initWon = initPower >= targPower;
-
-                                int winnerPeerId = initWon ? packet.InitiatorPeerId : packet.TargetPeerId;
-                                string winnerName = initWon ? initName : targName;
-                                string loserName = initWon ? targName : initName;
-                                var winnerHero = initWon ? initHero : targHero;
-
-                                winnerHero?.Clan?.AddRenown(5f, true);
                                 ApplyServerRelationDelta(packet.InitiatorPeerId, packet.TargetPeerId, initHero, targHero, +5, "FriendlyDuel");
 
-                                string duelMsg = Loc.F(
-                                    "[Düello Sonucu] '{0}', '{1}' karşısında dostluk düellosunu kazandı! (+5 Klan Namı, +5 İlişki)",
-                                    "[Duel Result] '{0}' won the friendly duel against '{1}'! (+5 Clan Renown, +5 Relation)",
-                                    winnerName, loserName);
-
-                                var resultPacket = new PlayerInteractionPacket
-                                {
-                                    SenderPeerId = packet.InitiatorPeerId,
-                                    SenderName = initName,
-                                    TargetPeerId = packet.TargetPeerId,
-                                    TargetName = targName,
-                                    InteractionType = 5,
-                                    IntAmount = winnerPeerId,
-                                    Message = duelMsg
-                                };
-
-                                var resultDialog = new P2PDialogPacket
+                                var closeDialog = new P2PDialogPacket
                                 {
                                     SessionId = packet.SessionId,
                                     InitiatorPeerId = packet.InitiatorPeerId,
                                     TargetPeerId = packet.TargetPeerId,
                                     SenderPeerId = packet.SenderPeerId,
                                     SenderName = responderName,
-                                    Stage = 2,
-                                    OptionKey = "duel_result",
-                                    SpeakerName = winnerName,
-                                    DialogText = duelMsg
+                                    Stage = 3,
+                                    OptionKey = "close",
+                                    SpeakerName = responderName,
+                                    DialogText = string.Empty
                                 };
+                                ModContext.Server?.SendTo(packet.InitiatorPeerId, closeDialog, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                                ModContext.Server?.SendTo(packet.TargetPeerId, closeDialog, LiteNetLib.DeliveryMethod.ReliableOrdered);
 
-                                InformationManager.DisplayMessage(new InformationMessage(duelMsg, Colors.Magenta));
-                                ModContext.Server?.Broadcast(resultPacket, LiteNetLib.DeliveryMethod.ReliableOrdered);
-                                ModContext.Server?.SendTo(packet.InitiatorPeerId, resultDialog, LiteNetLib.DeliveryMethod.ReliableOrdered);
-                                ModContext.Server?.SendTo(packet.TargetPeerId, resultDialog, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                                // Launch actual live 3D 1v1 Best-of-3 Arena Duel for both players!
+                                CoopActivityService.Instance.StartAcceptedArenaDuelOnServer(
+                                    packet.InitiatorPeerId,
+                                    initName,
+                                    packet.TargetPeerId,
+                                    targName);
                                 return;
                             }
                             else if (packet.OptionKey == "accept_peace")
@@ -4511,40 +4489,15 @@ namespace CalradiaConnected.Campaign.Services
                                 }
                                 break;
 
-                            case 4: // DuelResponse (Target accepted or declined)
+                            case 4: // DuelResponse (Target accepted or declined -> launch live 3D 1v1 Arena Duel!)
                                 if (packet.IntAmount == 1)
                                 {
-                                    // Resolve friendly duel on the Server
-                                    float senderPower = (senderHero?.Level ?? 10) * 3f + (senderHero?.HitPoints ?? 100) + MBRandom.RandomFloatRanged(0f, 35f);
-                                    float targetPower = (targetHero?.Level ?? 10) * 3f + (targetHero?.HitPoints ?? 100) + MBRandom.RandomFloatRanged(0f, 35f);
-                                    bool senderWon = senderPower >= targetPower;
-
-                                    int winnerPeerId = senderWon ? packet.SenderPeerId : packet.TargetPeerId;
-                                    string winnerName = senderWon ? packet.SenderName : packet.TargetName;
-                                    string loserName = senderWon ? packet.TargetName : packet.SenderName;
-                                    var winnerHero = senderWon ? senderHero : targetHero;
-
-                                    if (winnerHero?.Clan != null)
-                                    {
-                                        winnerHero.Clan.AddRenown(5f, true);
-                                    }
-
-                                    var resultPacket = new PlayerInteractionPacket
-                                    {
-                                        SenderPeerId = packet.SenderPeerId,
-                                        SenderName = packet.SenderName,
-                                        TargetPeerId = packet.TargetPeerId,
-                                        TargetName = packet.TargetName,
-                                        InteractionType = 5, // DuelResult
-                                        IntAmount = winnerPeerId,
-                                        Message = Loc.F(
-                                            "[Düello Sonucu] '{0}', '{1}' karşısında dostluk düellosunu kazandı! (+5 Klan Namı)",
-                                            "[Duel Result] '{0}' won the friendly duel against '{1}'! (+5 Clan Renown)",
-                                            winnerName, loserName)
-                                    };
-
-                                    InformationManager.DisplayMessage(new InformationMessage(resultPacket.Message, Colors.Magenta));
-                                    ModContext.Server?.Broadcast(resultPacket, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                                    ApplyServerRelationDelta(packet.SenderPeerId, packet.TargetPeerId, senderHero, targetHero, +5, "FriendlyDuel");
+                                    CoopActivityService.Instance.StartAcceptedArenaDuelOnServer(
+                                        packet.SenderPeerId,
+                                        packet.SenderName,
+                                        packet.TargetPeerId,
+                                        packet.TargetName);
                                     return;
                                 }
                                 break;

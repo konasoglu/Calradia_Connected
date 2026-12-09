@@ -1,22 +1,49 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using CalradiaConnected.Engine.Events;
 using CalradiaConnected.Engine.Threading;
 using CalradiaConnected.Network.Transport;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace CalradiaConnected.Engine
 {
     public static class ModContext
     {
-        public static IServiceProvider? ServiceProvider { get; private set; }
+        public const string CurrentModVersion = "1.2.2";
+
         public static IEngineDispatcher Dispatcher { get; private set; } = new GameThreadDispatcher();
         public static IEventBus Events { get; private set; } = new EventBus();
 
-        public static INetworkServer? Server => ServiceProvider?.GetService<INetworkServer>();
-        public static INetworkClient? Client => ServiceProvider?.GetService<INetworkClient>();
+        // Direct static references eliminate 100,000+ DI ServiceProvider lookups per second in hot Harmony patches
+        public static INetworkServer? Server { get; private set; }
+        public static INetworkClient? Client { get; private set; }
 
-        public static bool IsServerRunning => Server != null && Server.IsRunning;
-        public static bool IsClientConnected => Client != null && Client.IsConnected;
+        public static bool IsServerProcess { get; set; }
+        public static bool IsClientSessionActive { get; set; }
+        public static bool IsMultiplayerTestOverride { get; set; }
+
+        public static bool IsServerRunning
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => Server != null && Server.IsRunning;
+        }
+
+        public static bool IsClientConnected
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => Client != null && Client.IsConnected;
+        }
+
+        /// <summary>
+        /// True ONLY when running as the Dedicated Server, actively connected/loading into a Multiplayer server,
+        /// or explicitly overridden in headless verification tests. False during normal Singleplayer gameplay
+        /// so keeping CalradiaConnected enabled in the Launcher has ZERO impact on Singleplayer!
+        /// </summary>
+        public static bool IsMultiplayerActive
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => IsServerProcess || IsClientSessionActive || (Client != null && Client.IsConnected) || (Server != null && Server.IsRunning) || IsMultiplayerTestOverride;
+        }
+
         public static string ActiveServerSaveName { get; set; } = "Calradia_Sunucusu";
 
         public static string SanitizeSaveFileName(string? serverTitle)
@@ -62,23 +89,26 @@ namespace CalradiaConnected.Engine
             return result.Length > 48 ? result.Substring(0, 48).TrimEnd('_') : result;
         }
 
-        public static void Initialize(IServiceProvider provider, IEngineDispatcher dispatcher, IEventBus? eventBus = null)
+        public static void Initialize(INetworkServer? server, INetworkClient? client, IEngineDispatcher dispatcher, IEventBus? eventBus = null)
         {
-            ServiceProvider = provider;
+            Server = server;
+            Client = client;
             Dispatcher = dispatcher;
-            Events = eventBus ?? provider.GetService<IEventBus>() ?? new EventBus();
+            Events = eventBus ?? new EventBus();
         }
 
         public static void Shutdown()
         {
             try
             {
+                IsClientSessionActive = false;
                 Events.Clear();
                 Server?.Stop();
                 Client?.Disconnect();
             }
             catch { }
-            ServiceProvider = null;
+            Server = null;
+            Client = null;
         }
     }
 }

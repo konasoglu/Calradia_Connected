@@ -5,6 +5,7 @@ namespace CalradiaConnected.Engine.Threading
 {
     public interface IEngineDispatcher
     {
+        bool HasPending { get; }
         void Enqueue(Action action);
         void ExecutePending(int maxActionsPerTick = 100);
     }
@@ -12,6 +13,8 @@ namespace CalradiaConnected.Engine.Threading
     public class GameThreadDispatcher : IEngineDispatcher
     {
         private readonly ConcurrentQueue<Action> _queue = new ConcurrentQueue<Action>();
+
+        public bool HasPending => !_queue.IsEmpty;
 
         public void Enqueue(Action action)
         {

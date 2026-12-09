@@ -65,6 +65,45 @@ namespace CalradiaConnected.Missions
         private static PropertyInfo? _heroObjectProp;
         private static PropertyInfo? _heroStringIdProp;
         private static bool _reflectionInitAttempted;
+        private static readonly Dictionary<string, ActionIndexCache> _cachedActionsByName = new Dictionary<string, ActionIndexCache>(StringComparer.Ordinal);
+        private static readonly Dictionary<int, string> _cachedActionNamesByIndex = new Dictionary<int, string>(128);
+
+        private static ActionIndexCache ResolveCachedActionIndex(string actionName)
+        {
+            if (string.IsNullOrEmpty(actionName)) return ActionIndexCache.act_none;
+            lock (_cachedActionsByName)
+            {
+                if (_cachedActionsByName.TryGetValue(actionName, out var cached))
+                {
+                    return cached;
+                }
+                var created = ActionIndexCache.Create(actionName);
+                if (_cachedActionsByName.Count < 1024)
+                {
+                    _cachedActionsByName[actionName] = created;
+                }
+                return created;
+            }
+        }
+
+        private static string ResolveCachedActionName(in ActionIndexCache act)
+        {
+            int idx = act.Index;
+            if (idx < 0 || act == ActionIndexCache.act_none) return string.Empty;
+            lock (_cachedActionNamesByIndex)
+            {
+                if (_cachedActionNamesByIndex.TryGetValue(idx, out var cached))
+                {
+                    return cached;
+                }
+                string resolved = act.GetName() ?? string.Empty;
+                if (_cachedActionNamesByIndex.Count < 1024)
+                {
+                    _cachedActionNamesByIndex[idx] = resolved;
+                }
+                return resolved;
+            }
+        }
 
         private sealed class RemoteAgentSyncState
         {
@@ -92,6 +131,19 @@ namespace CalradiaConnected.Missions
         }
 
         private readonly Dictionary<int, Agent> _remotePlayerAgents = new Dictionary<int, Agent>();
+        private readonly Dictionary<Agent, int> _remoteAgentToPeerId = new Dictionary<Agent, int>();
+        private readonly MissionAgentStatePacket _reusableLocalStatePacket = new MissionAgentStatePacket();
+        private readonly List<TroopUnitSnapshot> _reusableTroopBatch = new List<TroopUnitSnapshot>(TROOP_CHUNK_SIZE);
+        private readonly MissionTroopsSyncPacket _reusableTroopsSyncPacket = new MissionTroopsSyncPacket();
+        private readonly CoopBattleSyncPacket _reusableCoopEnemyPacket = new CoopBattleSyncPacket();
+        private readonly TroopUnitSnapshot[] _reusableTroopSlotPool = CreateTroopSlotPool();
+
+        private static TroopUnitSnapshot[] CreateTroopSlotPool()
+        {
+            var pool = new TroopUnitSnapshot[TROOP_CHUNK_SIZE];
+            for (int i = 0; i < pool.Length; i++) pool[i] = new TroopUnitSnapshot();
+            return pool;
+        }
         private readonly Dictionary<int, MissionAgentStatePacket> _latestStates = new Dictionary<int, MissionAgentStatePacket>();
         private readonly Dictionary<int, MissionNavalShipStatePacket> _latestShipStates = new Dictionary<int, MissionNavalShipStatePacket>();
         private readonly Dictionary<int, string> _lastAppliedActions = new Dictionary<int, string>();
@@ -191,6 +243,12 @@ namespace CalradiaConnected.Missions
         {
             if (attacker == null || victim == null) return false;
 
+            // Inside Multiplayer 1v1 Duel or Free-For-All Continuous Arena, Friendly Fire / PvP damage is ALWAYS ON!
+            if (Arena.MultiplayerArenaMissionController.ActiveInstance != null)
+            {
+                return false;
+            }
+
             Agent resolvedAttacker = attacker.IsMount && attacker.RiderAgent != null ? attacker.RiderAgent : attacker;
             Agent resolvedVictim = victim.IsMount && victim.RiderAgent != null ? victim.RiderAgent : victim;
             if (resolvedAttacker == resolvedVictim) return false;
@@ -269,6 +327,7 @@ namespace CalradiaConnected.Missions
 
             ActiveInstance = this;
             _remotePlayerAgents.Clear();
+            _remoteAgentToPeerId.Clear();
             _latestStates.Clear();
             _latestShipStates.Clear();
             _lastAppliedActions.Clear();
@@ -356,6 +415,7 @@ namespace CalradiaConnected.Missions
             _latestCoopEnemySnapshots.Clear();
             _coopAlliedPeers.Clear();
             _remotePlayerAgents.Clear();
+            _remoteAgentToPeerId.Clear();
             _latestStates.Clear();
             _latestShipStates.Clear();
             _lastAppliedActions.Clear();
@@ -904,7 +964,7 @@ namespace CalradiaConnected.Missions
                 lastProgress = clampedProgress;
                 try
                 {
-                    var actionCache = ActionIndexCache.Create(desiredAction);
+                    var actionCache = ResolveCachedActionIndex(desiredAction);
                     if (actionCache.Index >= 0)
                     {
                         // For Channel 1 upper-body combat swings/blocks/staggers, start fresh swings near 0 so fast attacks never skip their visible arc!
@@ -1114,7 +1174,12 @@ namespace CalradiaConnected.Missions
             if (peerId <= 0 || peerId == myPeerId) return;
 
             bool isNewBind = !_remotePlayerAgents.TryGetValue(peerId, out var existingAgent) || existingAgent != agent;
+            if (existingAgent != null && existingAgent != agent)
+            {
+                _remoteAgentToPeerId.Remove(existingAgent);
+            }
             _remotePlayerAgents[peerId] = agent;
+            _remoteAgentToPeerId[agent] = peerId;
             StripRemoteAgentAi(agent);
 
             if (isNewBind)
@@ -1127,6 +1192,42 @@ namespace CalradiaConnected.Missions
                 }
                 catch { }
             }
+        }
+
+        public void BindExternalArenaRemoteAgent(int peerId, Agent? agent)
+        {
+            if (peerId <= 0 || agent == null || !agent.IsActive()) return;
+            if (_remotePlayerAgents.TryGetValue(peerId, out var prev) && prev != null && prev != agent)
+            {
+                _remoteAgentToPeerId.Remove(prev);
+            }
+            _remotePlayerAgents[peerId] = agent;
+            _remoteAgentToPeerId[agent] = peerId;
+            if (_remoteSyncStates.TryGetValue(peerId, out var rs))
+            {
+                rs.KnockoutApplied = false;
+                rs.MountKnockoutApplied = false;
+            }
+            StripRemoteAgentAi(agent);
+        }
+
+        public void UnbindExternalArenaRemoteAgent(int peerId)
+        {
+            if (peerId <= 0) return;
+            if (_remotePlayerAgents.TryGetValue(peerId, out var prev) && prev != null)
+            {
+                _remoteAgentToPeerId.Remove(prev);
+            }
+            _remotePlayerAgents.Remove(peerId);
+            _remoteSyncStates.Remove(peerId);
+            _latestStates.Remove(peerId);
+        }
+
+        public void ForceImmediateArenaRespawnSync()
+        {
+            _localDeadPulseUntil = -1f;
+            _lastSentLifeState = 0;
+            SendLocalAgentState(forceReliable: true);
         }
 
         private void ScanAndBindRemoteAgents()
@@ -1468,6 +1569,15 @@ namespace CalradiaConnected.Missions
                 float inflicted = Math.Max(1f, packet.Damage);
                 float newHp = Math.Max(0f, main.Health - inflicted);
                 bool isLocalFatal = newHp <= 0.5f;
+
+                // Multiplayer 1v1 Duel & Free-For-All Continuous Arena: intercept fatal blow BEFORE death for instant respawn / round reset!
+                if (isLocalFatal &&
+                    Arena.MultiplayerArenaMissionController.ActiveInstance != null &&
+                    Arena.MultiplayerArenaMissionController.ActiveInstance.TryInterceptFatalLocalHit(packet.AttackerPeerId))
+                {
+                    return;
+                }
+
                 int appliedDmg = isLocalFatal
                     ? (int)Math.Ceiling(main.Health + 15f)
                     : Math.Max(1, Math.Min((int)Math.Round(inflicted), Math.Max(1, (int)Math.Floor(main.Health) - 1)));
@@ -1708,7 +1818,7 @@ namespace CalradiaConnected.Missions
                     {
                         if (!victim.IsInBeingStruckAction)
                         {
-                            var stagger = ActionIndexCache.Create("act_stagger_backward");
+                            var stagger = ResolveCachedActionIndex("act_stagger_backward");
                             if (stagger.Index >= 0)
                             {
                                 victim.SetActionChannel(1, in stagger, ignorePriority: true, blendInPeriod: 0.05f);
@@ -1773,22 +1883,23 @@ namespace CalradiaConnected.Missions
             catch { }
         }
 
-        private bool TryGetPeerIdForAgent(Agent agent, out int peerId)
+        private bool TryGetPeerIdForAgent(Agent? agent, out int peerId)
         {
             peerId = 0;
-            foreach (var kvp in _remotePlayerAgents)
+            if (agent == null) return false;
+            if (_remoteAgentToPeerId.TryGetValue(agent, out peerId) && peerId > 0)
             {
-                if (kvp.Value == agent)
-                {
-                    peerId = kvp.Key;
-                    return true;
-                }
+                return true;
             }
 
             string? id = TryGetCharacterOrHeroStringId(agent, out bool isCcHero);
             if (isCcHero && !string.IsNullOrEmpty(id) && id!.StartsWith("cc_hero_", StringComparison.Ordinal))
             {
-                return int.TryParse(id.Substring("cc_hero_".Length), out peerId) && peerId > 0;
+                if (int.TryParse(id.Substring("cc_hero_".Length), out peerId) && peerId > 0)
+                {
+                    _remoteAgentToPeerId[agent] = peerId;
+                    return true;
+                }
             }
             return false;
         }
@@ -2076,6 +2187,7 @@ namespace CalradiaConnected.Missions
                     if (spawned != null)
                     {
                         _remotePlayerAgents[allyPeerId] = spawned;
+                        _remoteAgentToPeerId[spawned] = allyPeerId;
                         StripRemoteAgentAi(spawned);
                     }
                 }
@@ -2087,7 +2199,8 @@ namespace CalradiaConnected.Missions
         {
             if (_coopEnemyAgents.Count == 0) return;
 
-            var batch = new List<TroopUnitSnapshot>(TROOP_CHUNK_SIZE);
+            _reusableTroopBatch.Clear();
+            int slotIdx = 0;
             foreach (var kvp in _coopEnemyAgents)
             {
                 var enemy = kvp.Value;
@@ -2104,42 +2217,39 @@ namespace CalradiaConnected.Missions
                 float yaw = (float)Math.Atan2(look.y, look.x);
                 byte yawByte = (byte)(((yaw + Math.PI) / (2.0 * Math.PI)) * 255.0);
 
-                batch.Add(new TroopUnitSnapshot
-                {
-                    UnitId = kvp.Key,
-                    PosX = pos.x,
-                    PosY = pos.y,
-                    PosZ = pos.z,
-                    YawByte = yawByte,
-                    Health = isAlive ? (short)Math.Max(0, Math.Min(short.MaxValue, (int)Math.Ceiling(enemy.Health))) : (short)0,
-                    MaxHealth = (short)Math.Max(1, Math.Min(short.MaxValue, (int)Math.Ceiling(enemy.HealthLimit))),
-                    Flags = flags
-                });
+                var slot = _reusableTroopSlotPool[slotIdx++];
+                slot.UnitId = kvp.Key;
+                slot.PosX = pos.x;
+                slot.PosY = pos.y;
+                slot.PosZ = pos.z;
+                slot.YawByte = yawByte;
+                slot.Health = isAlive ? (short)Math.Max(0, Math.Min(short.MaxValue, (int)Math.Ceiling(enemy.Health))) : (short)0;
+                slot.MaxHealth = (short)Math.Max(1, Math.Min(short.MaxValue, (int)Math.Ceiling(enemy.HealthLimit)));
+                slot.Flags = flags;
+                _reusableTroopBatch.Add(slot);
 
-                if (batch.Count >= TROOP_CHUNK_SIZE)
+                if (_reusableTroopBatch.Count >= TROOP_CHUNK_SIZE)
                 {
-                    ModContext.Client?.Send(new CoopBattleSyncPacket
-                    {
-                        ActionType = 6,
-                        SessionId = _coopSessionId,
-                        HostPeerId = _coopHostPeerId,
-                        ActorPeerId = _coopHostPeerId,
-                        EnemyUnits = new List<TroopUnitSnapshot>(batch)
-                    }, DeliveryMethod.Unreliable);
-                    batch.Clear();
+                    _reusableCoopEnemyPacket.ActionType = 6;
+                    _reusableCoopEnemyPacket.SessionId = _coopSessionId;
+                    _reusableCoopEnemyPacket.HostPeerId = _coopHostPeerId;
+                    _reusableCoopEnemyPacket.ActorPeerId = _coopHostPeerId;
+                    _reusableCoopEnemyPacket.EnemyUnits = _reusableTroopBatch;
+                    ModContext.Client?.Send(_reusableCoopEnemyPacket, DeliveryMethod.Unreliable);
+                    _reusableTroopBatch.Clear();
+                    slotIdx = 0;
                 }
             }
 
-            if (batch.Count > 0)
+            if (_reusableTroopBatch.Count > 0)
             {
-                ModContext.Client?.Send(new CoopBattleSyncPacket
-                {
-                    ActionType = 6,
-                    SessionId = _coopSessionId,
-                    HostPeerId = _coopHostPeerId,
-                    ActorPeerId = _coopHostPeerId,
-                    EnemyUnits = batch
-                }, DeliveryMethod.Unreliable);
+                _reusableCoopEnemyPacket.ActionType = 6;
+                _reusableCoopEnemyPacket.SessionId = _coopSessionId;
+                _reusableCoopEnemyPacket.HostPeerId = _coopHostPeerId;
+                _reusableCoopEnemyPacket.ActorPeerId = _coopHostPeerId;
+                _reusableCoopEnemyPacket.EnemyUnits = _reusableTroopBatch;
+                ModContext.Client?.Send(_reusableCoopEnemyPacket, DeliveryMethod.Unreliable);
+                _reusableTroopBatch.Clear();
             }
         }
 
@@ -2272,16 +2382,12 @@ namespace CalradiaConnected.Missions
             {
                 var lowerAction = main.GetCurrentAction(0);
                 lowerProgress = lowerAction.Index >= 0 ? main.GetCurrentActionProgress(0) : 0f;
-                lowerName = lowerAction.Index >= 0 && lowerAction != ActionIndexCache.act_none
-                    ? (lowerAction.GetName() ?? string.Empty)
-                    : string.Empty;
+                lowerName = ResolveCachedActionName(in lowerAction);
 
                 var upperAction = main.GetCurrentAction(1);
                 upperActionIdx = upperAction.Index;
                 upperProgress = upperAction.Index >= 0 ? main.GetCurrentActionProgress(1) : 0f;
-                upperName = upperAction.Index >= 0 && upperAction != ActionIndexCache.act_none
-                    ? (upperAction.GetName() ?? string.Empty)
-                    : string.Empty;
+                upperName = ResolveCachedActionName(in upperAction);
                 combatDir = (byte)main.GetCurrentActionDirection(1);
             }
 
@@ -2298,7 +2404,7 @@ namespace CalradiaConnected.Missions
                     var mountAction = mount.GetCurrentAction(0);
                     if (mountAction.Index >= 0 && mountAction != ActionIndexCache.act_none)
                     {
-                        mountActionName = mountAction.GetName() ?? string.Empty;
+                        mountActionName = ResolveCachedActionName(in mountAction);
                         mountProgress = mount.GetCurrentActionProgress(0);
                     }
                 }
@@ -2347,43 +2453,41 @@ namespace CalradiaConnected.Missions
             _lastSentOffSlot = offHandSlot;
             _lastSentHasMount = hasActiveMount;
 
-            var packet = new MissionAgentStatePacket
-            {
-                PeerId = ModContext.Client?.LocalPeerId ?? 1001,
-                HeroId = main.Character?.StringId ?? string.Empty,
-                PosX = pos.x,
-                PosY = pos.y,
-                PosZ = pos.z,
-                LookDirX = look.x,
-                LookDirY = look.y,
-                LookDirZ = look.z,
-                MoveX = moveVec.X,
-                MoveY = moveVec.Y,
-                Health = isActive ? main.Health : 0f,
-                MaxHealth = main.HealthLimit > 1f ? main.HealthLimit : 100f,
-                ActionIndex = upperActionIdx,
-                ActionName = upperName,
-                MovementFlags = isActive ? (int)main.MovementFlags : 0,
-                CombatDirection = combatDir,
-                VelX = vel.x,
-                VelY = vel.y,
-                VelZ = vel.z,
-                MountLookX = mountLook.x,
-                MountLookY = mountLook.y,
-                LowerActionName = lowerName,
-                LowerActionProgress = lowerProgress,
-                UpperActionProgress = upperProgress,
-                MountActionName = mountActionName,
-                MountActionProgress = mountProgress,
-                MainHandSlot = mainHandSlot,
-                OffHandSlot = offHandSlot,
-                StateFlags = stateFlags,
-                MountHealth = mountHealth,
-                MountMaxHealth = mountMaxHealth,
-                ShieldHitPoints = shieldHp,
-                ShieldMaxHitPoints = shieldMaxHp,
-                AgentLifeState = lifeState
-            };
+            var packet = _reusableLocalStatePacket;
+            packet.PeerId = ModContext.Client?.LocalPeerId ?? 1001;
+            packet.HeroId = main.Character?.StringId ?? string.Empty;
+            packet.PosX = pos.x;
+            packet.PosY = pos.y;
+            packet.PosZ = pos.z;
+            packet.LookDirX = look.x;
+            packet.LookDirY = look.y;
+            packet.LookDirZ = look.z;
+            packet.MoveX = moveVec.X;
+            packet.MoveY = moveVec.Y;
+            packet.Health = isActive ? main.Health : 0f;
+            packet.MaxHealth = main.HealthLimit > 1f ? main.HealthLimit : 100f;
+            packet.ActionIndex = upperActionIdx;
+            packet.ActionName = upperName;
+            packet.MovementFlags = isActive ? (int)main.MovementFlags : 0;
+            packet.CombatDirection = combatDir;
+            packet.VelX = vel.x;
+            packet.VelY = vel.y;
+            packet.VelZ = vel.z;
+            packet.MountLookX = mountLook.x;
+            packet.MountLookY = mountLook.y;
+            packet.LowerActionName = lowerName;
+            packet.LowerActionProgress = lowerProgress;
+            packet.UpperActionProgress = upperProgress;
+            packet.MountActionName = mountActionName;
+            packet.MountActionProgress = mountProgress;
+            packet.MainHandSlot = mainHandSlot;
+            packet.OffHandSlot = offHandSlot;
+            packet.StateFlags = stateFlags;
+            packet.MountHealth = mountHealth;
+            packet.MountMaxHealth = mountMaxHealth;
+            packet.ShieldHitPoints = shieldHp;
+            packet.ShieldMaxHitPoints = shieldMaxHp;
+            packet.AgentLifeState = lifeState;
 
             DeliveryMethod method = lifeChanged
                 ? DeliveryMethod.ReliableOrdered
@@ -2683,7 +2787,8 @@ namespace CalradiaConnected.Missions
             int myPeerId = ModContext.Client?.LocalPeerId ?? 1001;
             byte teamSide = Mission.PlayerTeam != null && Mission.PlayerTeam.Side == BattleSideEnum.Attacker ? (byte)1 : (byte)0;
 
-            var batch = new List<TroopUnitSnapshot>(TROOP_CHUNK_SIZE);
+            _reusableTroopBatch.Clear();
+            int slotIdx = 0;
             foreach (var kvp in _localTroopUnits)
             {
                 ushort unitId = kvp.Key;
@@ -2713,38 +2818,35 @@ namespace CalradiaConnected.Missions
                 if (alive && ag.Velocity.LengthSquared > 0.25f) flags |= 4;
                 if (!alive && ag.State == AgentState.Unconscious) flags |= 32;
 
-                batch.Add(new TroopUnitSnapshot
-                {
-                    UnitId = unitId,
-                    PosX = pos.x,
-                    PosY = pos.y,
-                    PosZ = pos.z,
-                    YawByte = yawByte,
-                    Health = alive ? (short)Math.Max(1, Math.Min(short.MaxValue, (int)Math.Ceiling(ag.Health))) : (short)0,
-                    MaxHealth = (short)Math.Max(1, Math.Min(short.MaxValue, (int)Math.Ceiling(ag.HealthLimit))),
-                    Flags = flags
-                });
+                var slot = _reusableTroopSlotPool[slotIdx++];
+                slot.UnitId = unitId;
+                slot.PosX = pos.x;
+                slot.PosY = pos.y;
+                slot.PosZ = pos.z;
+                slot.YawByte = yawByte;
+                slot.Health = alive ? (short)Math.Max(1, Math.Min(short.MaxValue, (int)Math.Ceiling(ag.Health))) : (short)0;
+                slot.MaxHealth = (short)Math.Max(1, Math.Min(short.MaxValue, (int)Math.Ceiling(ag.HealthLimit)));
+                slot.Flags = flags;
+                _reusableTroopBatch.Add(slot);
 
-                if (batch.Count >= TROOP_CHUNK_SIZE)
+                if (_reusableTroopBatch.Count >= TROOP_CHUNK_SIZE)
                 {
-                    ModContext.Client?.Send(new MissionTroopsSyncPacket
-                    {
-                        SenderPeerId = myPeerId,
-                        TeamSide = teamSide,
-                        Units = batch
-                    }, DeliveryMethod.Unreliable);
-                    batch = new List<TroopUnitSnapshot>(TROOP_CHUNK_SIZE);
+                    _reusableTroopsSyncPacket.SenderPeerId = myPeerId;
+                    _reusableTroopsSyncPacket.TeamSide = teamSide;
+                    _reusableTroopsSyncPacket.Units = _reusableTroopBatch;
+                    ModContext.Client?.Send(_reusableTroopsSyncPacket, DeliveryMethod.Unreliable);
+                    _reusableTroopBatch.Clear();
+                    slotIdx = 0;
                 }
             }
 
-            if (batch.Count > 0)
+            if (_reusableTroopBatch.Count > 0)
             {
-                ModContext.Client?.Send(new MissionTroopsSyncPacket
-                {
-                    SenderPeerId = myPeerId,
-                    TeamSide = teamSide,
-                    Units = batch
-                }, DeliveryMethod.Unreliable);
+                _reusableTroopsSyncPacket.SenderPeerId = myPeerId;
+                _reusableTroopsSyncPacket.TeamSide = teamSide;
+                _reusableTroopsSyncPacket.Units = _reusableTroopBatch;
+                ModContext.Client?.Send(_reusableTroopsSyncPacket, DeliveryMethod.Unreliable);
+                _reusableTroopBatch.Clear();
             }
         }
 

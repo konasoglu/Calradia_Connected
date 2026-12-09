@@ -142,4 +142,44 @@ namespace CalradiaConnected.Engine.Events
         public bool FriendlyFireEnabled { get; set; } = false;
         public int[] AlliedPeerIds { get; set; } = System.Array.Empty<int>();
     }
+
+    /// <summary>
+    /// Published by CoopActivityService to configure, hot-update, round-reset, or close
+    /// Multiplayer Arena sessions (ArenaMode: 1 = 1v1 Best-of-3 Duel, 2 = Free-For-All Continuous Respawn Arena).
+    /// </summary>
+    public sealed class MultiplayerArenaSessionUpdatedEvent
+    {
+        public bool IsActive { get; set; }
+        /// <summary>0 = None, 1 = 1v1 Arena Duel (Best of 3), 2 = Free-For-All Continuous Practice Arena (FF ON)</summary>
+        public byte ArenaMode { get; set; }
+        public string ActivityId { get; set; } = string.Empty;
+        public string SettlementId { get; set; } = string.Empty;
+        public string SettlementName { get; set; } = string.Empty;
+        public string ArenaSceneName { get; set; } = string.Empty;
+        public int HostPeerId { get; set; }
+        public int OpponentPeerId { get; set; }
+        public string OpponentName { get; set; } = string.Empty;
+        public byte RoundNumber { get; set; } = 1;
+        public int HostScore { get; set; }
+        public int OpponentScore { get; set; }
+        public bool LaunchMissionNow { get; set; }
+        public bool ForceResetRound { get; set; }
+        public bool ForceEndMission { get; set; }
+        public int[] ParticipantPeerIds { get; set; } = System.Array.Empty<int>();
+    }
+
+    /// <summary>
+    /// Published by MultiplayerArenaMissionController back to CoopActivityService when a round KO,
+    /// FFA continuous respawn kill, or manual TAB exit occurs inside a Multiplayer Arena mission.
+    /// </summary>
+    public sealed class MultiplayerArenaCombatEvent
+    {
+        /// <summary>1 = DuelRoundDefeated, 2 = FfaPlayerRespawnedAfterKill, 3 = LocalPlayerExitedArena, 4 = FfaPracticeBotDefeated</summary>
+        public byte EventKind { get; set; }
+        public byte ArenaMode { get; set; }
+        public string ActivityId { get; set; } = string.Empty;
+        public string SettlementId { get; set; } = string.Empty;
+        public int WinnerOrKillerPeerId { get; set; }
+        public int LoserOrVictimPeerId { get; set; }
+    }
 }

@@ -1227,6 +1227,43 @@ namespace CalradiaConnected.Campaign.Player
 
         public static bool ApplyBattleEquipment(Hero? hero, string? equipmentCsv) => ApplyAllEquipments(hero, equipmentCsv);
 
+        /// <summary>
+        /// Zero-allocation 64-bit FNV-1a structural hash of Battle + Civilian equipments for 5 Hz change polling.
+        /// </summary>
+        public static ulong ComputeEquipmentHash(Hero? hero)
+        {
+            if (hero?.BattleEquipment == null) return 0UL;
+            ulong hash = 14695981039346656037UL;
+            hash = HashSingleEquipment(hero.BattleEquipment, hash);
+            if (hero.CivilianEquipment != null)
+            {
+                hash = HashSingleEquipment(hero.CivilianEquipment, hash);
+            }
+            return hash;
+        }
+
+        private static ulong HashSingleEquipment(Equipment eq, ulong hash)
+        {
+            const ulong prime = 1099511628211UL;
+            for (int i = 0; i < (int)EquipmentIndex.NumEquipmentSetSlots; i++)
+            {
+                var elem = eq[(EquipmentIndex)i];
+                hash ^= (ulong)(i + 1);
+                hash *= prime;
+                if (!elem.IsEmpty && elem.Item != null)
+                {
+                    hash ^= (ulong)(elem.Item.Id.InternalValue ^ (uint)(elem.Item.StringId?.GetHashCode() ?? 0));
+                    hash *= prime;
+                    if (elem.ItemModifier != null)
+                    {
+                        hash ^= (ulong)(uint)(elem.ItemModifier.StringId?.GetHashCode() ?? 0);
+                        hash *= prime;
+                    }
+                }
+            }
+            return hash;
+        }
+
         public static string SerializeAllEquipments(Hero? hero)
         {
             if (hero?.BattleEquipment == null) return string.Empty;
@@ -1303,10 +1340,11 @@ namespace CalradiaConnected.Campaign.Player
             }
 
             var parsedSlots = new Dictionary<int, EquipmentElement>();
+            var missingModdedSlots = new HashSet<int>();
+            var objMgr = TaleWorlds.CampaignSystem.Campaign.Current.ObjectManager;
             if (!string.Equals(slotData, "__EMPTY__", StringComparison.Ordinal))
             {
                 var entries = slotData!.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-                var objMgr = TaleWorlds.CampaignSystem.Campaign.Current.ObjectManager;
                 foreach (var entry in entries)
                 {
                     int colon = entry.IndexOf(':');
@@ -1329,6 +1367,11 @@ namespace CalradiaConnected.Campaign.Player
                         var mod = !string.IsNullOrEmpty(modId) ? objMgr.GetObject<ItemModifier>(modId) : null;
                         parsedSlots[slot] = new EquipmentElement(item, mod);
                     }
+                    else
+                    {
+                        // Track missing modded item slot so remote lords keep valid fallback attire instead of stripping naked
+                        missingModdedSlots.Add(slot);
+                    }
                 }
             }
 
@@ -1338,6 +1381,22 @@ namespace CalradiaConnected.Campaign.Player
                 var idx = (EquipmentIndex)i;
                 if (!parsedSlots.TryGetValue(i, out var desiredElem))
                 {
+                    if (missingModdedSlots.Contains(i))
+                    {
+                        // Preserve existing valid garment/item if already equipped; if Body slot is empty, apply safe vanilla tunic fallback
+                        if (i == (int)EquipmentIndex.Body && targetEq[idx].IsEmpty)
+                        {
+                            var fallbackBody = objMgr.GetObject<ItemObject>("tunic_with_shoulder_pads")
+                                               ?? objMgr.GetObject<ItemObject>("peasant_costume");
+                            if (fallbackBody != null)
+                            {
+                                targetEq[idx] = new EquipmentElement(fallbackBody);
+                                changed = true;
+                            }
+                        }
+                        continue;
+                    }
+
                     if (!targetEq[idx].IsEmpty)
                     {
                         targetEq[idx] = EquipmentElement.Invalid;

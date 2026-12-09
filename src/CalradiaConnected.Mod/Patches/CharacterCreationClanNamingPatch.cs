@@ -26,7 +26,8 @@ namespace CalradiaConnected.Mod.Patches
         {
             try
             {
-                __instance.NextStageText = new TextObject("{=cc_connect_button}Bağlan").ToString();
+                if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive) return;
+                __instance.NextStageText = CalradiaConnected.Common.Localization.Loc.T("Bağlan", "Join Realm");
             }
             catch (Exception ex)
             {
@@ -40,7 +41,8 @@ namespace CalradiaConnected.Mod.Patches
         {
             try
             {
-                __instance.NextStageText = new TextObject("{=cc_connect_button}Bağlan").ToString();
+                if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive) return;
+                __instance.NextStageText = CalradiaConnected.Common.Localization.Loc.T("Bağlan", "Join Realm");
             }
             catch { }
         }
@@ -51,6 +53,7 @@ namespace CalradiaConnected.Mod.Patches
         {
             try
             {
+                if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive) return;
                 if (!string.IsNullOrWhiteSpace(__instance.ClanName))
                 {
                     LastChosenClanName = __instance.ClanName.Trim();

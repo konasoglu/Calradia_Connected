@@ -22,9 +22,9 @@ namespace CalradiaConnected.Mod.Patches
         [HarmonyPostfix]
         public static void Postfix(MobileParty __instance, ref bool __result)
         {
+            if (!ModContext.IsMultiplayerActive || __instance == null) return;
             try
             {
-                if (__instance == null) return;
 
                 if (__instance.StringId == "cc_server_party" ||
                     !__instance.IsActive ||
@@ -78,9 +78,9 @@ namespace CalradiaConnected.Mod.Patches
         [HarmonyPrefix]
         public static void Prefix(MobileParty __instance, ref bool value)
         {
+            if (!ModContext.IsMultiplayerActive || __instance == null) return;
             try
             {
-                if (__instance == null) return;
 
                 if (__instance.StringId == "cc_server_party" ||
                     !__instance.IsActive ||

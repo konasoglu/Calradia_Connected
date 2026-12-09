@@ -87,7 +87,11 @@ namespace CalradiaConnected.Mod.Patches
 
         public static bool SuppressMethod()
         {
-            // Suppress singleplayer story mode tutorial and quest hooks in multiplayer sandbox
+            // Only suppress singleplayer story mode & War Sails tutorials during an active multiplayer session!
+            if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive)
+            {
+                return true;
+            }
             return false;
         }
     }

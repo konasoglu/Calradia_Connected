@@ -21,30 +21,51 @@ namespace CalradiaConnected.Mod.Patches
     public static class ServerRulesCombatPatch
     {
         private static DateTime _lastArenaRespawnUtc = DateTime.MinValue;
+        private static Mission? _cachedArenaMission;
+        private static bool _cachedIsArenaPractice;
 
         public static bool Prefix(Agent __instance, ref Blow blow)
         {
+            if (!CalradiaConnected.Engine.ModContext.IsMultiplayerActive || __instance == null)
+            {
+                return true;
+            }
+
             try
             {
-                if (__instance == null) return true;
-
                 var settings = ServerRuntimeSettings.Current;
                 int ownerId = blow.OwnerId;
+                var mission = Mission.Current;
+                Agent? attacker = (ownerId >= 0 && mission != null) ? mission.FindAgentWithIndex(ownerId) : null;
 
                 // 0. Co-op Friendly Fire OFF guard: allied players (and their mounts) NEVER damage each other
-                if (ownerId >= 0)
+                if (attacker != null)
                 {
-                    var mission = Mission.Current;
-                    var attacker = mission?.Agents?.FirstOrDefault(a => a != null && a.Index == ownerId);
                     bool friendlyFireEnabled = CoopMissionSyncBehavior.ActiveInstance?.IsCoopFriendlyFireEnabled
                                                ?? CoopMissionSyncBehavior.PendingCoopFriendlyFireEnabled;
-                    if (!friendlyFireEnabled && attacker != null && CoopMissionSyncBehavior.AreAgentsCoopAllies(attacker, __instance))
+                    if (!friendlyFireEnabled && CoopMissionSyncBehavior.AreAgentsCoopAllies(attacker, __instance))
                     {
                         blow.InflictedDamage = 0;
                         blow.AbsorbedByArmor = 0;
                         blow.BaseMagnitude = 0f;
                         return false;
                     }
+                }
+
+                // 0b. Multiplayer 1v1 Duel & Free-For-All Continuous Arena: allow full FFA damage (even if global PvpEnabled is false)
+                // and intercept any fatal hit on Agent.Main (e.g. from warmup practice fighters) for instant continuous respawn!
+                var mpArena = CalradiaConnected.Missions.Arena.MultiplayerArenaMissionController.ActiveInstance;
+                if (mpArena != null)
+                {
+                    if (__instance == Agent.Main && blow.InflictedDamage >= __instance.Health)
+                    {
+                        if (mpArena.TryInterceptFatalLocalHit(0))
+                        {
+                            blow.InflictedDamage = 0;
+                            return false;
+                        }
+                    }
+                    return true;
                 }
 
                 // 1. Arena Duel 1-HP knockout interception
@@ -55,11 +76,9 @@ namespace CalradiaConnected.Mod.Patches
                 }
 
                 // 2. PvP disabled guard: block player-to-player damage when PvpEnabled == false
-                if (!settings.PvpEnabled && blow.InflictedDamage > 0 && ownerId >= 0)
+                if (!settings.PvpEnabled && blow.InflictedDamage > 0 && attacker != null && attacker != __instance)
                 {
-                    var mission = Mission.Current;
-                    var attacker = mission?.Agents?.FirstOrDefault(a => a != null && a.Index == ownerId);
-                    if (attacker != null && attacker != __instance && IsHumanPlayerAgent(__instance) && IsHumanPlayerAgent(attacker))
+                    if (IsHumanPlayerAgent(__instance) && IsHumanPlayerAgent(attacker))
                     {
                         blow.InflictedDamage = 0;
                         return false;
@@ -70,7 +89,7 @@ namespace CalradiaConnected.Mod.Patches
                 if (settings.ArenaContinuousPracticeRespawn &&
                     __instance == Agent.Main &&
                     blow.InflictedDamage >= __instance.Health &&
-                    IsArenaPracticeMission(Mission.Current))
+                    IsArenaPracticeMission(mission))
                 {
                     blow.InflictedDamage = 0;
                     __instance.Health = __instance.HealthLimit;
@@ -81,7 +100,6 @@ namespace CalradiaConnected.Mod.Patches
                         try
                         {
                             // Reposition to an arena spawn point so player gets clean continuous practice
-                            var mission = Mission.Current;
                             var spawnEntity = mission?.Scene?.FindEntityWithTag("sp_arena")
                                            ?? mission?.Scene?.FindEntityWithTag("sp_player_near_arena_master");
                             if (spawnEntity != null)
@@ -120,6 +138,12 @@ namespace CalradiaConnected.Mod.Patches
         private static bool IsArenaPracticeMission(Mission? mission)
         {
             if (mission == null) return false;
+            if (ReferenceEquals(mission, _cachedArenaMission))
+            {
+                return _cachedIsArenaPractice;
+            }
+
+            bool isPractice = false;
             try
             {
                 if (mission.MissionBehaviors != null)
@@ -128,13 +152,17 @@ namespace CalradiaConnected.Mod.Patches
                     {
                         if (b != null && string.Equals(b.GetType().Name, "ArenaPracticeFightMissionController", StringComparison.Ordinal))
                         {
-                            return true;
+                            isPractice = true;
+                            break;
                         }
                     }
                 }
             }
             catch { }
-            return false;
+
+            _cachedArenaMission = mission;
+            _cachedIsArenaPractice = isPractice;
+            return isPractice;
         }
     }
 }

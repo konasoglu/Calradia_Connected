@@ -6,7 +6,6 @@
 
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="2.3.3" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -17,15 +16,26 @@
     <ProjectReference Include="..\CalradiaConnected.Missions\CalradiaConnected.Missions.csproj" />
   </ItemGroup>
 
-  <!-- Output copy target to local CalradiaConnected module & Bannerlord Modules directory -->
+  <!-- Output copy target to local CalradiaConnected module & Bannerlord Modules directory (strictly clean runtime DLLs only) -->
   <Target Name="DeployToBannerlord" AfterTargets="Build">
     <ItemGroup>
-      <ModOutputs Include="$(TargetDir)*.*" />
+      <ModOutputs Include="$(TargetDir)CalradiaConnected.*.dll" />
+      <ModOutputs Include="$(TargetDir)LiteNetLib.dll" />
+      <ModOutputs Include="$(TargetDir)0Harmony.dll" />
+      <StaleLocalDlls Include="..\..\CalradiaConnected\bin\Win64_Shipping_Client\Newtonsoft.Json.dll" />
+      <StaleLocalDlls Include="..\..\CalradiaConnected\bin\Win64_Shipping_Client\Microsoft.*.dll" />
+      <StaleLocalDlls Include="..\..\CalradiaConnected\bin\Win64_Shipping_Client\System.*.dll" />
+      <StaleLocalDlls Include="..\..\CalradiaConnected\bin\Win64_Shipping_Client\*.pdb" />
+      <StaleGameDlls Include="$(BannerlordTargetModule)\Newtonsoft.Json.dll" Condition="Exists('$(BannerlordModules)')" />
+      <StaleGameDlls Include="$(BannerlordTargetModule)\Microsoft.*.dll" Condition="Exists('$(BannerlordModules)')" />
+      <StaleGameDlls Include="$(BannerlordTargetModule)\System.*.dll" Condition="Exists('$(BannerlordModules)')" />
+      <StaleGameDlls Include="$(BannerlordTargetModule)\*.pdb" Condition="Exists('$(BannerlordModules)')" />
       <GuiPrefabs Include="GUI\Prefabs\*.xml" />
       <ModuleLangAll Include="ModuleData\Languages\**\*.xml" />
     </ItemGroup>
     <MakeDir Directories="..\..\CalradiaConnected\bin\Win64_Shipping_Client" />
     <MakeDir Directories="..\..\CalradiaConnected\GUI\Prefabs" />
+    <Delete Files="@(StaleLocalDlls)" TreatErrorsAsWarnings="true" />
     <Copy SourceFiles="@(ModOutputs)" DestinationFolder="..\..\CalradiaConnected\bin\Win64_Shipping_Client" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(GuiPrefabs)" DestinationFolder="..\..\CalradiaConnected\GUI\Prefabs" SkipUnchangedFiles="false" />
     <Copy SourceFiles="@(ModuleLangAll)" DestinationFiles="@(ModuleLangAll->'..\..\CalradiaConnected\ModuleData\Languages\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" />
@@ -33,10 +43,10 @@
 
     <MakeDir Directories="$(BannerlordTargetModule)" Condition="Exists('$(BannerlordModules)')" />
     <MakeDir Directories="$(BannerlordModules)\CalradiaConnected\GUI\Prefabs" Condition="Exists('$(BannerlordModules)')" />
+    <Delete Files="@(StaleGameDlls)" TreatErrorsAsWarnings="true" Condition="Exists('$(BannerlordModules)')" />
     <Copy SourceFiles="@(ModOutputs)" DestinationFolder="$(BannerlordTargetModule)" SkipUnchangedFiles="true" Condition="Exists('$(BannerlordModules)')" />
-    <Copy SourceFiles="@(GuiPrefabs)" DestinationFolder="$(BannerlordModules)\CalradiaConnected\GUI\Prefabs" SkipUnchangedFiles="false" Condition="Exists('$(BannerlordModules)')" />
-    <Copy SourceFiles="@(ModuleLangAll)" DestinationFiles="@(ModuleLangAll->'$(BannerlordModules)\CalradiaConnected\ModuleData\Languages\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" Condition="Exists('$(BannerlordModules)')" />
+    <Copy SourceFiles="@(GuiPrefabs)" DestinationFolder="$(BannerlordModules)\CalradiaConnected\GUI\Prefabs" SkipUnchangedFiles="false" />
+    <Copy SourceFiles="@(ModuleLangAll)" DestinationFiles="@(ModuleLangAll->'$(BannerlordModules)\CalradiaConnected\ModuleData\Languages\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" />
     <Copy SourceFiles="SubModule.xml" DestinationFolder="$(BannerlordModules)\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('$(BannerlordModules)') And Exists('SubModule.xml')" />
   </Target>
 </Project>
-

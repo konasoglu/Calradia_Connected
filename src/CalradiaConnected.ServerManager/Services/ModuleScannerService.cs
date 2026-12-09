@@ -33,8 +33,23 @@ namespace CoopServerManager.Services
             "NavalDLC"
         };
 
+        // Foundation framework mods that Bannerlord requires to load BEFORE Native
+        private static readonly string[] FoundationPreNativeOrder =
+        {
+            "Bannerlord.Harmony",
+            "BetterExceptionWindow",
+            "Bannerlord.ButterLib",
+            "Bannerlord.UIExtenderEx",
+            "Bannerlord.MBOptionScreen"
+        };
+
         private static readonly string[] StandardOfficialLoadOrder =
         {
+            "Bannerlord.Harmony",
+            "BetterExceptionWindow",
+            "Bannerlord.ButterLib",
+            "Bannerlord.UIExtenderEx",
+            "Bannerlord.MBOptionScreen",
             "Native",
             "SandBoxCore",
             "CustomBattle",
@@ -56,17 +71,32 @@ namespace CoopServerManager.Services
             IEnumerable<string>? requestedModules,
             bool enableWarSails = true)
         {
-            var requested = (requestedModules ?? Enumerable.Empty<string>()).ToList();
+            var requested = (requestedModules ?? Enumerable.Empty<string>())
+                .Where(m => !string.IsNullOrWhiteSpace(m) && !IncompatibleModuleIds.Contains(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
             bool navalSelected = enableWarSails
                                  || requested.Contains("NavalDLC", StringComparer.OrdinalIgnoreCase);
 
-            var finalModules = new List<string>
+            var finalModules = new List<string>();
+
+            // 1. Foundation frameworks (Harmony, ButterLib, UIExtenderEx, MCM) MUST load before Native when selected
+            foreach (var preMod in FoundationPreNativeOrder)
             {
-                "Native",
-                "SandBoxCore",
-                "CustomBattle",
-                "SandBox"
-            };
+                if (requested.Contains(preMod, StringComparer.OrdinalIgnoreCase) &&
+                    (string.IsNullOrWhiteSpace(bannerlordDir) ||
+                     File.Exists(Path.Combine(bannerlordDir, "Modules", preMod, "SubModule.xml"))))
+                {
+                    finalModules.Add(preMod);
+                }
+            }
+
+            // 2. Official Core modules
+            finalModules.Add("Native");
+            finalModules.Add("SandBoxCore");
+            finalModules.Add("CustomBattle");
+            finalModules.Add("SandBox");
 
             if (navalSelected && IsWarSailsInstalled(bannerlordDir))
             {
@@ -74,23 +104,98 @@ namespace CoopServerManager.Services
                 finalModules.Add("NavalDLC");
             }
 
-            finalModules.Add("CalradiaConnected");
-
+            // 3. Gather remaining 3rd-party community modules & CalradiaConnected, sorted topologically by SubModule.xml dependencies
+            var extraMods = new List<string>();
             foreach (var mod in requested)
             {
-                if (string.IsNullOrWhiteSpace(mod) || IncompatibleModuleIds.Contains(mod)) continue;
                 if (string.Equals(mod, "StoryMode", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(mod, "NavalDLC", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(mod, "NavalDLC", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(mod, "CalradiaConnected", StringComparison.OrdinalIgnoreCase) ||
+                    finalModules.Contains(mod, StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
                 }
+                extraMods.Add(mod);
+            }
+
+            var sortedExtras = SortCommunityModulesByDependencies(bannerlordDir, extraMods, finalModules);
+            foreach (var mod in sortedExtras)
+            {
                 if (!finalModules.Contains(mod, StringComparer.OrdinalIgnoreCase))
                 {
                     finalModules.Add(mod);
                 }
             }
 
+            if (!finalModules.Contains("CalradiaConnected", StringComparer.OrdinalIgnoreCase))
+            {
+                finalModules.Add("CalradiaConnected");
+            }
+
             return finalModules;
+        }
+
+        private static List<string> SortCommunityModulesByDependencies(
+            string bannerlordDir,
+            List<string> communityMods,
+            List<string> alreadyLoaded)
+        {
+            if (communityMods.Count <= 1 || string.IsNullOrWhiteSpace(bannerlordDir))
+            {
+                return communityMods;
+            }
+
+            var depMap = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var modId in communityMods)
+            {
+                var deps = new List<string>();
+                try
+                {
+                    string xmlPath = Path.Combine(bannerlordDir, "Modules", modId, "SubModule.xml");
+                    if (File.Exists(xmlPath))
+                    {
+                        var doc = XDocument.Load(xmlPath);
+                        deps = doc.Root?.Element("DependedModules")?
+                            .Elements("DependedModule")
+                            .Select(e => e.Attribute("Id")?.Value ?? string.Empty)
+                            .Where(s => !string.IsNullOrEmpty(s))
+                            .ToList() ?? new List<string>();
+                    }
+                }
+                catch { }
+                depMap[modId] = deps;
+            }
+
+            var ordered = new List<string>(communityMods.Count);
+            var visited = new HashSet<string>(alreadyLoaded, StringComparer.OrdinalIgnoreCase);
+            var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var candidates = new HashSet<string>(communityMods, StringComparer.OrdinalIgnoreCase);
+
+            void Visit(string id)
+            {
+                if (visited.Contains(id) || visiting.Contains(id)) return;
+                visiting.Add(id);
+                if (depMap.TryGetValue(id, out var deps))
+                {
+                    foreach (var dep in deps)
+                    {
+                        if (candidates.Contains(dep))
+                        {
+                            Visit(dep);
+                        }
+                    }
+                }
+                visiting.Remove(id);
+                visited.Add(id);
+                ordered.Add(id);
+            }
+
+            foreach (var modId in communityMods)
+            {
+                Visit(modId);
+            }
+
+            return ordered;
         }
 
         public string DetectBannerlordDirectory()

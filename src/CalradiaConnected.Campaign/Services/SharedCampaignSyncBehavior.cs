@@ -109,7 +109,7 @@ namespace CalradiaConnected.Campaign.Services
 
         private void OnSessionLaunched(CampaignGameStarter starter)
         {
-            if (starter == null) return;
+            if (starter == null || !ModContext.IsMultiplayerActive) return;
 
             DeveloperClanService.Instance.EnsureDeveloperClanExists();
             PlayerInteractionService.Instance.RegisterConversationDialogs(starter);
@@ -170,7 +170,7 @@ namespace CalradiaConnected.Campaign.Services
                         index: 2);
                 }
 
-                // Phase 4: Co-op Town Tournament menu option inside towns & town arena
+                // Phase 4 & v1.2.2 Arena Expansion: Co-op Town Tournament, Free-For-All Continuous Arena & 1v1 Arena Duel
                 foreach (string tourMenuId in new[] { "town", "town_arena" })
                 {
                     starter.AddGameMenuOption(
@@ -195,6 +195,54 @@ namespace CalradiaConnected.Campaign.Services
                         },
                         isLeave: false,
                         index: 2);
+
+                    starter.AddGameMenuOption(
+                        tourMenuId,
+                        $"cc_ffa_arena_{tourMenuId}",
+                        Loc.T("Genel Arena İdmanı (Çok Oyunculu)", "Multiplayer Arena Practice (FFA)"),
+                        (MenuCallbackArgs args) =>
+                        {
+                            if (ModContext.IsServerRunning || !ModContext.IsClientConnected) return false;
+                            var cur = Settlement.CurrentSettlement;
+                            if (cur == null || !cur.IsTown) return false;
+                            args.optionLeaveType = GameMenuOption.LeaveType.PracticeFight;
+                            int activeCount = CoopActivityService.Instance.ActiveFreeForAllPlayerCount;
+                            args.Tooltip = new TextObject(activeCount > 0
+                                ? Loc.F("Herkes Tek • Dost Ateşi AÇIK • Sürekli Doğma ({0} oyuncu içeride)",
+                                        "Free-For-All • Friendly Fire ON • Continuous Respawn ({0} players inside)",
+                                        activeCount)
+                                : Loc.T("Herkes Tek • Dost Ateşi AÇIK • Sürekli Doğmalı Genel Arena Meydanı",
+                                        "Free-For-All • Friendly Fire ON • Continuous Respawn Arena Brawl"));
+                            return true;
+                        },
+                        (MenuCallbackArgs args) =>
+                        {
+                            CoopActivityService.Instance.EnterFreeForAllContinuousArena(Settlement.CurrentSettlement);
+                        },
+                        isLeave: false,
+                        index: 3);
+
+                    starter.AddGameMenuOption(
+                        tourMenuId,
+                        $"cc_duel_1v1_arena_{tourMenuId}",
+                        Loc.T("1v1 Arena Düellosu", "1v1 Arena Duel"),
+                        (MenuCallbackArgs args) =>
+                        {
+                            if (ModContext.IsServerRunning || !ModContext.IsClientConnected) return false;
+                            var cur = Settlement.CurrentSettlement;
+                            if (cur == null || !cur.IsTown) return false;
+                            args.optionLeaveType = GameMenuOption.LeaveType.HostileAction;
+                            args.Tooltip = new TextObject(Loc.T(
+                                "Çevrimiçi bir oyuncuyu 3 rauntluk canlı 1v1 Arena Düellosuna davet et.",
+                                "Challenge an online player to a live Best-of-3 1v1 Arena Duel."));
+                            return true;
+                        },
+                        (MenuCallbackArgs args) =>
+                        {
+                            CoopActivityService.Instance.OpenArenaDuelChallengeMenu(Settlement.CurrentSettlement);
+                        },
+                        isLeave: false,
+                        index: 4);
                 }
 
                 // Phase 4: Co-op Hideout Raid menu option at bandit hideouts

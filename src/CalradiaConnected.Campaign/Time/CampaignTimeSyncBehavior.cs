@@ -116,7 +116,7 @@ namespace CalradiaConnected.Campaign.Time
 
         private void OnCampaignTick(float dt)
         {
-            if (TaleWorlds.CampaignSystem.Campaign.Current == null) return;
+            if (!ModContext.IsMultiplayerActive || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
 
             var desired = GetEffectiveServerTimeMode();
             if (TaleWorlds.CampaignSystem.Campaign.Current.TimeControlMode != desired)
@@ -131,7 +131,7 @@ namespace CalradiaConnected.Campaign.Time
         /// </summary>
         public void OnRealTick(float realDt)
         {
-            if (TaleWorlds.CampaignSystem.Campaign.Current == null) return;
+            if (!ModContext.IsMultiplayerActive || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
 
             var desired = GetEffectiveServerTimeMode();
             if (TaleWorlds.CampaignSystem.Campaign.Current.TimeControlMode != desired)

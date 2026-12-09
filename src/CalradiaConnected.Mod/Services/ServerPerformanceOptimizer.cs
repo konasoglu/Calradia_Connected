@@ -39,7 +39,9 @@ namespace CalradiaConnected.Mod.Services
         private bool _audioMuteApplied = false;
         private int _mapTicks = 0;
         private long _lastFrameTimestamp = 0;
+        private bool _hadConnectedPlayers = false;
 
+        private const int IdleEcoServerFps = 8;
         public int ServerMaxFps { get; private set; } = 20;
         public bool ServerDisableSound { get; private set; } = true;
         public bool MinimizeServerWindow { get; private set; } = true;
@@ -190,10 +192,21 @@ namespace CalradiaConnected.Mod.Services
                 return;
             }
 
-            double targetMs = 1000.0 / ClampServerFps(ServerMaxFps);
+            int activeSessions = CalradiaConnected.Engine.ModContext.Server?.Sessions?.Count ?? 0;
+            bool hasPlayers = activeSessions > 0;
+            if (_hadConnectedPlayers && !hasPlayers)
+            {
+                // All players disconnected: trigger one non-blocking generation-1 GC hint so idle server RAM drops cleanly
+                try { GC.Collect(1, GCCollectionMode.Optimized, blocking: false); } catch { }
+            }
+            _hadConnectedPlayers = hasPlayers;
+
+            // Adaptive Idle Eco-Mode: drop to 8 FPS when 0 players are online, wake instantly to ServerMaxFps when >=1 player joins
+            int effectiveFps = hasPlayers ? ClampServerFps(ServerMaxFps) : Math.Min(IdleEcoServerFps, ClampServerFps(ServerMaxFps));
+            double targetMs = 1000.0 / effectiveFps;
             double elapsedMs = (now - _lastFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
             int remainingMs = (int)Math.Floor(targetMs - elapsedMs);
-            if (remainingMs >= 2 && remainingMs <= 60)
+            if (remainingMs >= 2 && remainingMs <= 140)
             {
                 Thread.Sleep(remainingMs);
             }

@@ -73,18 +73,21 @@ namespace CalradiaConnected.Campaign.Progression
 
         public override void SyncData(IDataStore dataStore)
         {
+            // Never pollute normal Singleplayer save files when CalradiaConnected is passively enabled in Launcher
+            if (!ModContext.IsMultiplayerActive) return;
             dataStore.SyncData("_progressionApplied", ref _progressionApplied);
         }
 
         private void OnSessionLaunched(CampaignGameStarter starter)
         {
+            if (!ModContext.IsMultiplayerActive) return;
             SyncFromRuntimeSettings();
             ServerGameRulesService.Instance.ApplyActiveRulesToCampaign();
         }
 
         private void OnHourlyTick()
         {
-            if (_progressionApplied || ModContext.IsServerRunning) return;
+            if (!ModContext.IsMultiplayerActive || _progressionApplied || ModContext.IsServerRunning) return;
 
             var hero = Hero.MainHero;
             if (hero == null || hero.Clan == null || MobileParty.MainParty == null) return;
