@@ -35,6 +35,39 @@ namespace CoopServerManager.Services
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr hObject);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeleteFileW(string lpFileName);
+
+        /// <summary>
+        /// Strips Windows Mark-of-the-Web (Zone.Identifier alternate data stream) from all files
+        /// under a directory so .NET Framework 4.7.2 (Bannerlord) never throws 0x80131515 ("Cannot load DLL").
+        /// </summary>
+        public static int UnblockDirectoryFiles(string? rootDir)
+        {
+            if (string.IsNullOrWhiteSpace(rootDir) || !Directory.Exists(rootDir)) return 0;
+            int unblocked = 0;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(rootDir, "*", SearchOption.AllDirectories))
+                {
+                    if (DeleteFileW(file + ":Zone.Identifier"))
+                    {
+                        unblocked++;
+                    }
+                }
+            }
+            catch { }
+            return unblocked;
+        }
+
+        public static int UnblockModuleDlls(string? bannerlordDir)
+        {
+            if (string.IsNullOrWhiteSpace(bannerlordDir)) return 0;
+            string ccDir = Path.Combine(bannerlordDir, "Modules", "CalradiaConnected");
+            return UnblockDirectoryFiles(ccDir);
+        }
+
         private const int JobObjectExtendedLimitInformation = 9;
         private const uint JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100;
         private const uint JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800;
@@ -113,6 +146,13 @@ namespace CoopServerManager.Services
             }
 
             var workingDir = Path.GetDirectoryName(exePath) ?? string.Empty;
+
+            // Strip any Windows Mark-of-the-Web (Zone.Identifier) from CalradiaConnected DLLs before launching
+            int unblockedCount = UnblockModuleDlls(bannerlordDir);
+            if (unblockedCount > 0)
+            {
+                OnLog?.Invoke($"[Güvenlik] {unblockedCount} mod dosyasının Windows indirme engeli (Zone.Identifier) otomatik kaldırıldı.");
+            }
 
             // Ensure steam_appid.txt exists in both workingDir and bannerlordDir
             EnsureSteamAppId(bannerlordDir, workingDir);

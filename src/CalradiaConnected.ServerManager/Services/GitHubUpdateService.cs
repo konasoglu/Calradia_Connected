@@ -235,7 +235,11 @@ namespace CoopServerManager.Services
                     var targetModDir = Path.Combine(bannerlordDir, "Modules", "CalradiaConnected");
 
                     log?.Invoke($"[Güncelleyici] Mod dosyaları uygulanıyor -> {targetModDir}");
-                    await Task.Run(() => ReplaceDirectoryContents(sourceModDir, targetModDir));
+                    await Task.Run(() =>
+                    {
+                        ReplaceDirectoryContents(sourceModDir, targetModDir);
+                        ServerRunnerService.UnblockDirectoryFiles(targetModDir);
+                    });
 
                     result.ModUpdated = true;
                     log?.Invoke("[Güncelleyici] Oyun içi mod güncellemesi tamamlandı.");

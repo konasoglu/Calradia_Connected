@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using CalradiaConnected.Campaign.Identity;
 using CalradiaConnected.Campaign.Player;
 using CalradiaConnected.Campaign.Progression;
@@ -37,7 +39,7 @@ namespace CalradiaConnected.Mod
 {
     public class CalradiaConnectedSubModule : MBSubModuleBase
     {
-        private Harmony? _harmony;
+        private object? _harmony;
         private IEngineDispatcher? _dispatcher;
         private INetworkServer? _server;
         private INetworkClient? _client;
@@ -46,32 +48,52 @@ namespace CalradiaConnected.Mod
         private readonly Services.ServerIpcHost _ipcHost = new Services.ServerIpcHost();
 
         public static bool IsServerProcess { get; private set; }
-        private static bool _harmonyResolverInstalled;
+        private static bool _assemblyResolversInstalled;
 
         static CalradiaConnectedSubModule()
         {
-            InstallSharedHarmonyResolverOnce();
+            InstallSharedAssemblyResolversOnce();
         }
 
-        private static void InstallSharedHarmonyResolverOnce()
+        private static void InstallSharedAssemblyResolversOnce()
         {
-            if (_harmonyResolverInstalled) return;
-            _harmonyResolverInstalled = true;
+            if (_assemblyResolversInstalled) return;
+            _assemblyResolversInstalled = true;
             AppDomain.CurrentDomain.AssemblyResolve += (_, args) =>
             {
                 try
                 {
-                    if (args?.Name == null || !args.Name.StartsWith("0Harmony,", StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrWhiteSpace(args?.Name)) return null;
+                    string shortName = new AssemblyName(args!.Name).Name ?? string.Empty;
+                    if (string.IsNullOrEmpty(shortName)) return null;
+
+                    // 1. Reuse already-loaded 0Harmony or Newtonsoft.Json regardless of version
+                    //    (prevents conflicts with Bannerlord.Harmony v2.2.2/v2.3.x or different Bannerlord patches)
+                    if (string.Equals(shortName, "0Harmony", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(shortName, "Newtonsoft.Json", StringComparison.OrdinalIgnoreCase))
                     {
-                        return null;
+                        foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+                        {
+                            if (string.Equals(loaded.GetName().Name, shortName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return loaded;
+                            }
+                        }
                     }
 
-                    // Reuse an already-loaded 0Harmony assembly (e.g. from Bannerlord.Harmony) to prevent duplicate TypeIdentity conflicts
-                    foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+                    // 2. Probe sibling DLLs next to CalradiaConnected.Mod.dll (CalradiaConnected.*, LiteNetLib, 0Harmony)
+                    if (shortName.StartsWith("CalradiaConnected.", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(shortName, "LiteNetLib", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(shortName, "0Harmony", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (string.Equals(loaded.GetName().Name, "0Harmony", StringComparison.OrdinalIgnoreCase))
+                        string? modDir = Path.GetDirectoryName(typeof(CalradiaConnectedSubModule).Assembly.Location);
+                        if (!string.IsNullOrEmpty(modDir))
                         {
-                            return loaded;
+                            string candidate = Path.Combine(modDir, shortName + ".dll");
+                            if (File.Exists(candidate))
+                            {
+                                return Assembly.LoadFrom(candidate);
+                            }
                         }
                     }
                 }
@@ -1038,12 +1060,28 @@ namespace CalradiaConnected.Mod
             _patchesInstalled = true;
             try
             {
-                _harmony = new Harmony("com.calradiaconnected.mod");
-                Patches.PatchLifecycleManager.InstallAll(_harmony);
+                InstallHarmonyPatchesNoInline();
             }
             catch (Exception ex)
             {
                 TaleWorlds.Library.Debug.PrintError($"[Calradia-Connected] Harmony patch install error: {ex}");
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void InstallHarmonyPatchesNoInline()
+        {
+            var harmony = new Harmony("com.calradiaconnected.mod");
+            _harmony = harmony;
+            Patches.PatchLifecycleManager.InstallAll(harmony);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void UnpatchHarmonyNoInline()
+        {
+            if (_harmony is Harmony h)
+            {
+                h.UnpatchAll("com.calradiaconnected.mod");
             }
         }
 
@@ -1741,7 +1779,7 @@ namespace CalradiaConnected.Mod
                 ServerGameRulesService.Instance.RestoreOriginalBannerlordConfig();
                 _ipcHost.Stop();
                 _embeddedSaveServer.Stop();
-                _harmony?.UnpatchAll("com.calradiaconnected.mod");
+                UnpatchHarmonyNoInline();
                 ModContext.Shutdown();
             }
             catch { }

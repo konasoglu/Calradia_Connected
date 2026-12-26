@@ -2336,6 +2336,7 @@ namespace CoopServerManager.ViewModels
 
             var workingDir = Path.GetDirectoryName(exePath) ?? string.Empty;
             ServerRunnerService.EnsureSteamAppId(BannerlordPath, workingDir);
+            ServerRunnerService.UnblockModuleDlls(BannerlordPath);
 
             bool enableWarSails = IsWarSailsSelected();
             var finalModules = ModuleScannerService.BuildLaunchModuleList(
@@ -2389,6 +2390,7 @@ namespace CoopServerManager.ViewModels
 
             var workingDir = Path.GetDirectoryName(exePath) ?? string.Empty;
             ServerRunnerService.EnsureSteamAppId(BannerlordPath, workingDir);
+            ServerRunnerService.UnblockModuleDlls(BannerlordPath);
 
             bool enableWarSails = lastFetchedManifest?.EnableWarSails ?? IsWarSailsSelected();
             List<string> finalModules;

@@ -267,7 +267,7 @@ namespace CalradiaConnected.Network.Transport
                 !req.ModVersion.StartsWith("1.2", StringComparison.OrdinalIgnoreCase))
             {
                 SendRejectResponse(peer,
-                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.3 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
+                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.4 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
                 return;
             }
 

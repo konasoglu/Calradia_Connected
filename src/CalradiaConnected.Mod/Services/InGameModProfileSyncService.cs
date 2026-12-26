@@ -2,9 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -359,20 +359,37 @@ namespace CalradiaConnected.Mod.Services
         private static void ExtractZipOverwrite(string zipPath, string destinationDir)
         {
             string fullDestRoot = Path.GetFullPath(destinationDir);
-            using var archive = ZipFile.OpenRead(zipPath);
-            foreach (var entry in archive.Entries)
+            // Dynamically load GAC System.IO.Compression.FileSystem v4.0.0.0 so CalradiaConnected.Mod.dll
+            // never compiles a .NET Standard facade reference to System.IO.Compression v4.2.0.0.
+            var zipFsAsm = Assembly.Load("System.IO.Compression.FileSystem, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+            var zipFileType = zipFsAsm.GetType("System.IO.Compression.ZipFile", throwOnError: true)!;
+            var openReadMethod = zipFileType.GetMethod("OpenRead", new[] { typeof(string) })!;
+            var zipExtType = zipFsAsm.GetType("System.IO.Compression.ZipFileExtensions", throwOnError: true)!;
+
+            using var archive = (IDisposable)openReadMethod.Invoke(null, new object[] { zipPath })!;
+            var entriesProp = archive.GetType().GetProperty("Entries")!;
+            var entries = (System.Collections.IEnumerable)entriesProp.GetValue(archive)!;
+
+            MethodInfo? extractToFileMethod = null;
+            foreach (var entry in entries)
             {
-                string destPath = Path.GetFullPath(Path.Combine(fullDestRoot, entry.FullName));
+                if (entry == null) continue;
+                var entryType = entry.GetType();
+                string fullName = entryType.GetProperty("FullName")?.GetValue(entry)?.ToString() ?? string.Empty;
+                string name = entryType.GetProperty("Name")?.GetValue(entry)?.ToString() ?? string.Empty;
+
+                string destPath = Path.GetFullPath(Path.Combine(fullDestRoot, fullName));
                 if (!destPath.StartsWith(fullDestRoot, StringComparison.OrdinalIgnoreCase)) continue;
 
-                if (string.IsNullOrEmpty(entry.Name))
+                if (string.IsNullOrEmpty(name))
                 {
                     Directory.CreateDirectory(destPath);
                     continue;
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                entry.ExtractToFile(destPath, overwrite: true);
+                extractToFileMethod ??= zipExtType.GetMethod("ExtractToFile", new[] { entryType, typeof(string), typeof(bool) })!;
+                extractToFileMethod.Invoke(null, new object[] { entry, destPath, true });
             }
         }
     }

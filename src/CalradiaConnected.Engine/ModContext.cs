@@ -8,7 +8,7 @@ namespace CalradiaConnected.Engine
 {
     public static class ModContext
     {
-        public const string CurrentModVersion = "1.2.3";
+        public const string CurrentModVersion = "1.2.4";
 
         public static IEngineDispatcher Dispatcher { get; private set; } = new GameThreadDispatcher();
         public static IEventBus Events { get; private set; } = new EventBus();

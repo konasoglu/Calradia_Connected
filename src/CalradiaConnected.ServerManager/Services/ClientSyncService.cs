@@ -108,6 +108,7 @@ namespace CoopServerManager.Services
                 await Task.Run(() =>
                 {
                     ZipFile.ExtractToDirectory(tempZip, modulesRoot, overwriteFiles: true);
+                    ServerRunnerService.UnblockDirectoryFiles(Path.Combine(modulesRoot, module.Id));
                 });
 
                 statusCallback?.Invoke($"Yüklendi (SHA-256 ✓): {module.Name}");
