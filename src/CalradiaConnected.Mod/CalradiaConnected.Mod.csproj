@@ -41,6 +41,7 @@
     <Copy SourceFiles="@(ModuleLangAll)" DestinationFiles="@(ModuleLangAll->'..\..\CalradiaConnected\ModuleData\Languages\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" />
     <Copy SourceFiles="SubModule.xml" DestinationFolder="..\..\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('SubModule.xml')" />
     <Copy SourceFiles="UNBLOCK_DLLS_ENGELI_KALDIR.bat" DestinationFolder="..\..\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('UNBLOCK_DLLS_ENGELI_KALDIR.bat')" />
+    <Copy SourceFiles="PORT_IZNI_VER_FIREWALL.bat" DestinationFolder="..\..\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('PORT_IZNI_VER_FIREWALL.bat')" />
 
     <MakeDir Directories="$(BannerlordTargetModule)" Condition="Exists('$(BannerlordModules)')" />
     <MakeDir Directories="$(BannerlordModules)\CalradiaConnected\GUI\Prefabs" Condition="Exists('$(BannerlordModules)')" />
@@ -50,5 +51,6 @@
     <Copy SourceFiles="@(ModuleLangAll)" DestinationFiles="@(ModuleLangAll->'$(BannerlordModules)\CalradiaConnected\ModuleData\Languages\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" />
     <Copy SourceFiles="SubModule.xml" DestinationFolder="$(BannerlordModules)\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('$(BannerlordModules)') And Exists('SubModule.xml')" />
     <Copy SourceFiles="UNBLOCK_DLLS_ENGELI_KALDIR.bat" DestinationFolder="$(BannerlordModules)\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('$(BannerlordModules)') And Exists('UNBLOCK_DLLS_ENGELI_KALDIR.bat')" />
+    <Copy SourceFiles="PORT_IZNI_VER_FIREWALL.bat" DestinationFolder="$(BannerlordModules)\CalradiaConnected" SkipUnchangedFiles="false" Condition="Exists('$(BannerlordModules)') And Exists('PORT_IZNI_VER_FIREWALL.bat')" />
   </Target>
 </Project>

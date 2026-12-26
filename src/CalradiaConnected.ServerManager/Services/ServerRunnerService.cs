@@ -68,6 +68,68 @@ namespace CoopServerManager.Services
             return UnblockDirectoryFiles(ccDir);
         }
 
+        private static bool IsFirewallRulePresent(string ruleName)
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "netsh",
+                    Arguments = $"advfirewall firewall show rule name=\"{ruleName}\"",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                });
+                if (p == null) return false;
+                string output = p.StandardOutput.ReadToEnd();
+                p.WaitForExit(3000);
+                return p.ExitCode == 0 && output.IndexOf(ruleName, StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Ensures Windows Defender Firewall allows inbound UDP (game) & TCP (FastDL) across ALL profiles
+        /// (including Public profile, which Windows assigns to Radmin VPN adapters!).
+        /// </summary>
+        public void EnsureFirewallRulesForPorts(int gamePort, int fastDlPort)
+        {
+            try
+            {
+                string udpRule = $"CalradiaConnected-UDP-{gamePort}";
+                string tcpRule = $"CalradiaConnected-TCP-{fastDlPort}";
+                if (IsFirewallRulePresent(udpRule) && IsFirewallRulePresent(tcpRule))
+                {
+                    return;
+                }
+
+                string cmd = $"/c netsh advfirewall firewall add rule name=\"{udpRule}\" dir=in action=allow protocol=UDP localport={gamePort} profile=any >nul 2>&1" +
+                             $" & netsh advfirewall firewall add rule name=\"{tcpRule}\" dir=in action=allow protocol=TCP localport={fastDlPort} profile=any >nul 2>&1";
+
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = cmd,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+                proc?.WaitForExit(15000);
+
+                if (IsFirewallRulePresent(udpRule))
+                {
+                    OnLog?.Invoke($"[Güvenlik Duvarı] Radmin VPN / LAN için UDP {gamePort} ve TCP {fastDlPort} port izinleri eklendi (Tüm Profiller).");
+                }
+            }
+            catch
+            {
+                OnLog?.Invoke($"[Güvenlik Duvarı Uyarı] Port izinleri otomatik eklenemedi. Radmin/LAN bağlantısı için 'PORT_IZNI_VER_FIREWALL.bat' dosyasını yönetici olarak çalıştırın.");
+            }
+        }
+
         private const int JobObjectExtendedLimitInformation = 9;
         private const uint JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100;
         private const uint JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800;
@@ -153,6 +215,9 @@ namespace CoopServerManager.Services
             {
                 OnLog?.Invoke($"[Güvenlik] {unblockedCount} mod dosyasının Windows indirme engeli (Zone.Identifier) otomatik kaldırıldı.");
             }
+
+            // Ensure Windows Firewall allows inbound UDP (game) & TCP (FastDL) on Radmin VPN (Public) & LAN profiles
+            EnsureFirewallRulesForPorts(config.ServerPort, config.FastDlPort);
 
             // Ensure steam_appid.txt exists in both workingDir and bannerlordDir
             EnsureSteamAppId(bannerlordDir, workingDir);

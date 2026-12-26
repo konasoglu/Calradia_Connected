@@ -13,6 +13,7 @@ using CalradiaConnected.Common.Discovery;
 using CalradiaConnected.Common.Localization;
 using CalradiaConnected.Engine;
 using CalradiaConnected.Mod.Services;
+using LiteNetLib;
 using LiteNetLib.Utils;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -913,102 +914,150 @@ namespace CalradiaConnected.Mod.UI
             }
             catch { }
 
-            // 2. UDP Unconnected Broadcast & Direct Probe (LiteNetLib CC_LOBBY_QUERY wire format) with RTT Ping measurement
+            // 2. Real LiteNetLib Multi-NIC Broadcast & Unicast Discovery (LAN + Radmin VPN 26.x.x.x + Steam + Saved IPs)
             try
             {
-                using (var udp = new UdpClient(0))
+                var sw = Stopwatch.StartNew();
+                var udpManagers = new List<LiteNetLib.NetManager>();
+                var resultsLock = new object();
+
+                void HandleUnconnectedResponse(IPEndPoint remoteEndPoint, NetPacketReader reader)
                 {
-                    udp.EnableBroadcast = true;
-                    var writer = new NetDataWriter();
-                    writer.Put("CC_LOBBY_QUERY");
-                    byte[] rawQuery = writer.CopyData();
-
-                    byte[] lnlPacket = new byte[rawQuery.Length + 1];
-                    lnlPacket[0] = 10;
-                    Buffer.BlockCopy(rawQuery, 0, lnlPacket, 1, rawQuery.Length);
-
-                    var sw = Stopwatch.StartNew();
-                    var broadcastPorts = new[] { targetPort, 4200, 4202 }.Distinct();
-                    foreach (int p in broadcastPorts)
+                    try
                     {
-                        try { await udp.SendAsync(lnlPacket, lnlPacket.Length, new IPEndPoint(IPAddress.Broadcast, p)); } catch { }
-                        try { await udp.SendAsync(lnlPacket, lnlPacket.Length, new IPEndPoint(IPAddress.Loopback, p)); } catch { }
-                    }
+                        if (reader.AvailableBytes < 4) return;
+                        string magic = reader.GetString();
+                        if (magic != "CC_LOBBY_INFO") return;
 
-                    foreach (var (h, p, _) in candidateHosts)
-                    {
-                        if (IPAddress.TryParse(h, out var ip))
+                        string sName = reader.GetString();
+                        int sPort = reader.GetInt();
+                        int curP = reader.GetInt();
+                        int maxP = reader.GetInt();
+                        bool hasPass = reader.GetBool();
+                        string modVer = reader.AvailableBytes > 0 ? reader.GetString() : "1.2.5";
+                        string modsCsv = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
+                        int fdlPort = reader.AvailableBytes >= 4 ? reader.GetInt() : sPort + 1;
+
+                        var modList = modsCsv.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(m => m.Trim()).ToList();
+                        bool hasWarSails = modList.Any(m => string.Equals(m, "NavalDLC", StringComparison.OrdinalIgnoreCase));
+                        var missing = MasterServerClient.ComputeMissingModules(modList, hasWarSails, localModules);
+
+                        string hostStr = remoteEndPoint.Address.IsIPv4MappedToIPv6
+                            ? remoteEndPoint.Address.MapToIPv4().ToString()
+                            : remoteEndPoint.Address.ToString();
+                        int resolvedPort = sPort > 0 ? sPort : remoteEndPoint.Port;
+                        string key = $"{hostStr}:{resolvedPort}";
+                        int rttMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
+
+                        lock (resultsLock)
                         {
-                            try { await udp.SendAsync(lnlPacket, lnlPacket.Length, new IPEndPoint(ip, p)); } catch { }
-                        }
-                    }
+                            bool wasGlobal = results.TryGetValue(key, out var existing) && existing.SourceTag == "Global";
+                            string inferredSource = wasGlobal
+                                ? "Global"
+                                : (hostStr == "127.0.0.1"
+                                    ? Loc.T("Bu Bilgisayar", "This PC")
+                                    : (hostStr.StartsWith("26.") ? "Radmin VPN" : Loc.T("LAN / Ağ", "LAN / Network")));
 
-                    foreach (var pub in results.Values.ToList())
-                    {
-                        if (IPAddress.TryParse(pub.Host, out var ip))
-                        {
-                            try { await udp.SendAsync(lnlPacket, lnlPacket.Length, new IPEndPoint(ip, pub.Port)); } catch { }
-                        }
-                    }
-
-                    var waitStop = DateTime.UtcNow.AddMilliseconds(500);
-                    while (DateTime.UtcNow < waitStop)
-                    {
-                        if (udp.Available > 0)
-                        {
-                            var res = await udp.ReceiveAsync();
-                            int rttMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
-                            if (res.Buffer != null && res.Buffer.Length > 5)
+                            results[key] = new DiscoveredLobbyServer
                             {
-                                var reader = new NetDataReader(res.Buffer, 1, res.Buffer.Length - 1);
-                                string magic = reader.GetString();
-                                if (magic == "CC_LOBBY_INFO")
-                                {
-                                    string sName = reader.GetString();
-                                    int sPort = reader.GetInt();
-                                    int curP = reader.GetInt();
-                                    int maxP = reader.GetInt();
-                                    bool hasPass = reader.GetBool();
-                                    string modVer = reader.AvailableBytes > 0 ? reader.GetString() : "1.2.3";
-                                    string modsCsv = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
-                                    int fdlPort = reader.AvailableBytes >= 4 ? reader.GetInt() : sPort + 1;
+                                ServerName = sName,
+                                Host = hostStr,
+                                Port = resolvedPort,
+                                FastDlPort = fdlPort > 0 ? fdlPort : resolvedPort + 1,
+                                CurrentPlayers = curP,
+                                MaxPlayers = maxP > 0 ? maxP : 16,
+                                HasPassword = hasPass,
+                                PingMs = rttMs,
+                                ModVersion = modVer,
+                                EnableWarSails = hasWarSails,
+                                ActiveModules = modList,
+                                MissingModuleCount = missing.Count,
+                                MissingModulesSummary = string.Join(", ", missing),
+                                IsFavorite = favoriteKeys.Contains(key),
+                                SourceTag = inferredSource
+                            };
+                        }
+                    }
+                    catch { }
+                }
 
-                                    var modList = modsCsv.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                                        .Select(m => m.Trim()).ToList();
-                                    bool hasWarSails = modList.Any(m => string.Equals(m, "NavalDLC", StringComparison.OrdinalIgnoreCase));
-                                    var missing = MasterServerClient.ComputeMissingModules(modList, hasWarSails, localModules);
+                LiteNetLib.NetManager CreateScannerManager(IPAddress bindIp)
+                {
+                    var listener = new LiteNetLib.EventBasedNetListener();
+                    listener.NetworkReceiveUnconnectedEvent += (ep, reader, _) => HandleUnconnectedResponse(ep, reader);
+                    var mgr = new LiteNetLib.NetManager(listener)
+                    {
+                        UnconnectedMessagesEnabled = true,
+                        BroadcastReceiveEnabled = true,
+                        IPv6Enabled = false
+                    };
+                    mgr.Start(bindIp, IPAddress.IPv6Any, 0);
+                    return mgr;
+                }
 
-                                    string hostStr = res.RemoteEndPoint.Address.ToString();
-                                    string key = $"{hostStr}:{sPort}";
-                                    bool wasGlobal = results.TryGetValue(key, out var existing) && existing.SourceTag == "Global";
-                                    results[key] = new DiscoveredLobbyServer
-                                    {
-                                        ServerName = sName,
-                                        Host = hostStr,
-                                        Port = sPort,
-                                        FastDlPort = fdlPort,
-                                        CurrentPlayers = curP,
-                                        MaxPlayers = maxP,
-                                        HasPassword = hasPass,
-                                        PingMs = rttMs,
-                                        ModVersion = modVer,
-                                        EnableWarSails = hasWarSails,
-                                        ActiveModules = modList,
-                                        MissingModuleCount = missing.Count,
-                                        MissingModulesSummary = string.Join(", ", missing),
-                                        IsFavorite = favoriteKeys.Contains(key),
-                                        SourceTag = wasGlobal
-                                            ? "Global"
-                                            : (hostStr == "127.0.0.1" ? Loc.T("Bu Bilgisayar", "This PC") : Loc.T("LAN / Ağ", "LAN / Network"))
-                                    };
-                                }
+                var queryWriter = new NetDataWriter();
+                queryWriter.Put("CC_LOBBY_QUERY");
+                var broadcastPorts = new[] { targetPort, 4200, 4202, 7777 }.Where(p => p > 0 && p <= 65535).Distinct().ToList();
+
+                // Primary scanner bound to 0.0.0.0 (handles Loopback, direct unicast to Steam/Saved/Global IPs & default broadcast)
+                var primaryMgr = CreateScannerManager(IPAddress.Any);
+                udpManagers.Add(primaryMgr);
+
+                foreach (int p in broadcastPorts)
+                {
+                    try { primaryMgr.SendBroadcast(queryWriter, p); } catch { }
+                    try { primaryMgr.SendUnconnectedMessage(queryWriter, new IPEndPoint(IPAddress.Loopback, p)); } catch { }
+                }
+
+                foreach (var (h, p, _) in candidateHosts)
+                {
+                    if (IPAddress.TryParse(h, out var ip))
+                    {
+                        try { primaryMgr.SendUnconnectedMessage(queryWriter, new IPEndPoint(ip, p)); } catch { }
+                    }
+                }
+
+                foreach (var pub in results.Values.ToList())
+                {
+                    if (IPAddress.TryParse(pub.Host, out var ip))
+                    {
+                        try { primaryMgr.SendUnconnectedMessage(queryWriter, new IPEndPoint(ip, pub.Port)); } catch { }
+                    }
+                }
+
+                // Per-adapter directed broadcast (CRITICAL for Radmin VPN 26.x.x.x / Hamachi / secondary Wi-Fi/Ethernet NICs!)
+                foreach (var (localIp, subnetBroadcast) in GetActiveIpv4BroadcastTargets())
+                {
+                    try
+                    {
+                        var nicMgr = CreateScannerManager(localIp);
+                        udpManagers.Add(nicMgr);
+                        foreach (int p in broadcastPorts)
+                        {
+                            try { nicMgr.SendBroadcast(queryWriter, p); } catch { }
+                            if (subnetBroadcast != null)
+                            {
+                                try { nicMgr.SendUnconnectedMessage(queryWriter, new IPEndPoint(subnetBroadcast, p)); } catch { }
                             }
                         }
-                        else
-                        {
-                            await Task.Delay(25);
-                        }
                     }
+                    catch { }
+                }
+
+                var waitStop = DateTime.UtcNow.AddMilliseconds(900);
+                while (DateTime.UtcNow < waitStop)
+                {
+                    foreach (var mgr in udpManagers)
+                    {
+                        try { mgr.PollEvents(); } catch { }
+                    }
+                    await Task.Delay(30);
+                }
+
+                foreach (var mgr in udpManagers)
+                {
+                    try { mgr.Stop(); } catch { }
                 }
             }
             catch { }
@@ -1026,7 +1075,7 @@ namespace CalradiaConnected.Mod.UI
                     {
                         var sw = Stopwatch.StartNew();
                         var req = WebRequest.CreateHttp(path);
-                        req.Timeout = 500;
+                        req.Timeout = 1200;
                         req.Method = "GET";
                         using (var resp = (HttpWebResponse)await req.GetResponseAsync())
                         using (var sr = new StreamReader(resp.GetResponseStream()))
@@ -1082,6 +1131,49 @@ namespace CalradiaConnected.Mod.UI
                 .ToList();
         }
 
+        private static List<(IPAddress localIp, IPAddress? subnetBroadcast)> GetActiveIpv4BroadcastTargets()
+        {
+            var targets = new List<(IPAddress, IPAddress?)>();
+            try
+            {
+                foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+
+                    foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        if (IPAddress.IsLoopback(ua.Address)) continue;
+
+                        IPAddress? bcast = null;
+                        try
+                        {
+                            if (ua.IPv4Mask != null)
+                            {
+                                byte[] ipBytes = ua.Address.GetAddressBytes();
+                                byte[] maskBytes = ua.IPv4Mask.GetAddressBytes();
+                                if (ipBytes.Length == 4 && maskBytes.Length == 4)
+                                {
+                                    byte[] bcastBytes = new byte[4];
+                                    for (int i = 0; i < 4; i++)
+                                    {
+                                        bcastBytes[i] = (byte)(ipBytes[i] | ~maskBytes[i]);
+                                    }
+                                    bcast = new IPAddress(bcastBytes);
+                                }
+                            }
+                        }
+                        catch { }
+
+                        targets.Add((ua.Address, bcast));
+                    }
+                }
+            }
+            catch { }
+            return targets;
+        }
+
         private static List<(string host, int port)> ProbeSteamFriendServers()
         {
             var list = new List<(string host, int port)>();
@@ -1092,17 +1184,34 @@ namespace CalradiaConnected.Mod.UI
                 if (steamAsm == null) return list;
 
                 var friendsType = steamAsm.GetType("Steamworks.SteamFriends");
-                if (friendsType == null) return list;
+                var friendFlagsType = steamAsm.GetType("Steamworks.EFriendFlags");
+                if (friendsType == null || friendFlagsType == null) return list;
 
                 var getCount = friendsType.GetMethod("GetFriendCount", BindingFlags.Public | BindingFlags.Static);
                 var getByIndex = friendsType.GetMethod("GetFriendByIndex", BindingFlags.Public | BindingFlags.Static);
                 var getRichPresence = friendsType.GetMethod("GetFriendRichPresence", BindingFlags.Public | BindingFlags.Static);
+                var requestRichPresence = friendsType.GetMethod("RequestFriendRichPresence", BindingFlags.Public | BindingFlags.Static);
                 if (getCount == null || getByIndex == null || getRichPresence == null) return list;
 
-                int count = (int)getCount.Invoke(null, new object[] { 4 })!; // k_EFriendFlagImmediate = 4
+                // CRITICAL: Steamworks.NET expects boxed Steamworks.EFriendFlags enum (4 = k_EFriendFlagImmediate), NOT raw int!
+                object immediateFlag = Enum.ToObject(friendFlagsType, 4);
+                int count = (int)getCount.Invoke(null, new object[] { immediateFlag })!;
+                var friendIds = new List<object>(count);
                 for (int i = 0; i < count; i++)
                 {
-                    object friendId = getByIndex.Invoke(null, new object[] { i, 4 })!;
+                    object friendId = getByIndex.Invoke(null, new object[] { i, immediateFlag })!;
+                    friendIds.Add(friendId);
+                    try { requestRichPresence?.Invoke(null, new object[] { friendId }); } catch { }
+                }
+
+                // Brief wait so Steam client updates Rich Presence cache for friends playing Bannerlord
+                if (friendIds.Count > 0)
+                {
+                    System.Threading.Thread.Sleep(150);
+                }
+
+                foreach (var friendId in friendIds)
+                {
                     string? ccEndpoint = getRichPresence.Invoke(null, new object[] { friendId, "cc_server" }) as string;
                     if (string.IsNullOrWhiteSpace(ccEndpoint))
                     {
@@ -1111,13 +1220,16 @@ namespace CalradiaConnected.Mod.UI
 
                     if (!string.IsNullOrWhiteSpace(ccEndpoint))
                     {
-                        string clean = ccEndpoint!.Replace("+connect", "").Trim();
-                        var parts = clean.Split(':');
-                        string h = parts[0].Trim();
-                        int p = parts.Length > 1 && int.TryParse(parts[1].Trim(), out int parsed) ? parsed : 4200;
-                        if (!string.IsNullOrEmpty(h))
+                        foreach (string rawPart in ccEndpoint!.Split(new[] { '|', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
                         {
-                            list.Add((h, p));
+                            string clean = rawPart.Replace("+connect", "").Trim();
+                            var parts = clean.Split(':');
+                            string h = parts[0].Trim();
+                            int p = parts.Length > 1 && int.TryParse(parts[1].Trim(), out int parsed) ? parsed : 4200;
+                            if (!string.IsNullOrEmpty(h) && h != "127.0.0.1" && !h.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                            {
+                                list.Add((h, p));
+                            }
                         }
                     }
                 }

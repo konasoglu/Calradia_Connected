@@ -19,7 +19,7 @@ namespace CalradiaConnected.Network.Transport
         public bool IsConnected => _serverPeer != null && _serverPeer.ConnectionState == ConnectionState.Connected;
         public int LocalPeerId { get; private set; }
         public int Ping => _serverPeer?.Ping ?? 0;
-        public string ClientModVersion { get; set; } = "1.2.4";
+        public string ClientModVersion { get; set; } = "1.2.5";
         public string LocalActiveModulesCsv { get; set; } = string.Empty;
         public PacketRouter Router { get; } = new PacketRouter();
 
@@ -57,7 +57,8 @@ namespace CalradiaConnected.Network.Transport
                 AutoRecycle = true,
                 DisconnectTimeout = 60000, // 60 seconds to survive heavy campaign load pauses
                 PingInterval = 2000,
-                UnsyncedEvents = false
+                UnsyncedEvents = false,
+                IPv6Enabled = false
             };
 
             _netManager.Start();

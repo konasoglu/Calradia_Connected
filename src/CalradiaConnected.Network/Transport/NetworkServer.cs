@@ -159,10 +159,11 @@ namespace CalradiaConnected.Network.Transport
                 PingInterval = 2000,
                 UnsyncedEvents = false,
                 BroadcastReceiveEnabled = true,
-                UnconnectedMessagesEnabled = true
+                UnconnectedMessagesEnabled = true,
+                IPv6Enabled = false
             };
 
-            bool started = _netManager.Start(port);
+            bool started = _netManager.Start(IPAddress.Any, IPAddress.IPv6Any, port);
             return started;
         }
 
@@ -267,7 +268,7 @@ namespace CalradiaConnected.Network.Transport
                 !req.ModVersion.StartsWith("1.2", StringComparison.OrdinalIgnoreCase))
             {
                 SendRejectResponse(peer,
-                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.4 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
+                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.5 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
                 return;
             }
 
@@ -462,7 +463,7 @@ namespace CalradiaConnected.Network.Transport
                     writer.Put(_sessions.Count);
                     writer.Put(MaxPlayers > 0 ? MaxPlayers : 16);
                     writer.Put(!string.IsNullOrWhiteSpace(RequiredServerPassword));
-                    writer.Put("1.2.3");
+                    writer.Put("1.2.5");
                     writer.Put(ActiveGameplayModulesCsv ?? string.Empty);
                     writer.Put(Port + 1);
                     _netManager.SendUnconnectedMessage(writer, endPoint);

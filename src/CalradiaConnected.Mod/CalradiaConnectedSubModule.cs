@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -187,6 +188,74 @@ namespace CalradiaConnected.Mod
             catch { }
         }
 
+        private static string ResolvePublishableEndpoints(string? connectedHost, int port)
+        {
+            if (port <= 0) port = 4200;
+            string cleanHost = (connectedHost ?? string.Empty).Trim();
+            bool isLocal = string.IsNullOrWhiteSpace(cleanHost)
+                || cleanHost == "127.0.0.1"
+                || cleanHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || cleanHost == "::1";
+
+            if (!isLocal)
+            {
+                return $"{cleanHost}:{port}";
+            }
+
+            var orderedIps = new List<string>();
+            try
+            {
+                var radminIps = new List<string>();
+                var vpnIps = new List<string>();
+                var lanIps = new List<string>();
+
+                foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+
+                    string desc = (nic.Name + " " + nic.Description).ToLowerInvariant();
+                    if (desc.Contains("hyper-v") || desc.Contains("vethernet") || desc.Contains("vmware") || desc.Contains("virtualbox") || desc.Contains("wsl"))
+                    {
+                        continue;
+                    }
+
+                    foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                        if (IPAddress.IsLoopback(ua.Address)) continue;
+
+                        byte[] b = ua.Address.GetAddressBytes();
+                        string ipStr = ua.Address.ToString();
+                        if (b[0] == 26 || desc.Contains("radmin"))
+                        {
+                            radminIps.Add(ipStr);
+                        }
+                        else if (b[0] == 25 || desc.Contains("hamachi") || desc.Contains("zerotier") || desc.Contains("tailscale"))
+                        {
+                            vpnIps.Add(ipStr);
+                        }
+                        else if (b[0] == 192 || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31))
+                        {
+                            lanIps.Add(ipStr);
+                        }
+                    }
+                }
+
+                orderedIps.AddRange(radminIps.Distinct());
+                orderedIps.AddRange(vpnIps.Distinct());
+                orderedIps.AddRange(lanIps.Distinct());
+            }
+            catch { }
+
+            if (orderedIps.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            return string.Join("|", orderedIps.Take(3).Select(ip => $"{ip}:{port}"));
+        }
+
         private static void TrySetSteamRichPresenceServer(string endpoint)
         {
             try
@@ -197,7 +266,11 @@ namespace CalradiaConnected.Mod
                 var setRp = friendsType?.GetMethod("SetRichPresence", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
                 if (setRp != null)
                 {
-                    setRp.Invoke(null, new object[] { "cc_server", endpoint ?? string.Empty });
+                    string val = endpoint ?? string.Empty;
+                    setRp.Invoke(null, new object[] { "cc_server", val });
+                    string primary = val.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                    setRp.Invoke(null, new object[] { "connect", string.IsNullOrEmpty(primary) ? string.Empty : $"+connect {primary}" });
+                    setRp.Invoke(null, new object[] { "status", string.IsNullOrEmpty(primary) ? string.Empty : "Calradia Connected Multiplayer" });
                 }
             }
             catch { }
@@ -1099,6 +1172,7 @@ namespace CalradiaConnected.Mod
                     {
                         InformationManager.DisplayMessage(new InformationMessage($"[Calradia-Connected] Sunucu {_serverPort} portunda başlatıldı!", Colors.Green));
                         _embeddedSaveServer.Start(_serverPort + 1);
+                        TrySetSteamRichPresenceServer(ResolvePublishableEndpoints(string.Empty, _serverPort));
                         if (_dispatcher != null && _server != null)
                         {
                             _ipcHost.Start(4205, _dispatcher, _server);
@@ -1265,7 +1339,7 @@ namespace CalradiaConnected.Mod
 
                     int fastDlPort = resp.FastDlPort > 0 ? resp.FastDlPort : port + 1;
                     Common.Discovery.MasterServerClient.RecordRecentServer(host, port, fastDlPort, resp.ServerName);
-                    TrySetSteamRichPresenceServer($"{host}:{port}");
+                    TrySetSteamRichPresenceServer(ResolvePublishableEndpoints(host, port));
                     LoadDownloadedSaveOrStartGame(host, fastDlPort, resp.IsNewAccount);
                 });
             };

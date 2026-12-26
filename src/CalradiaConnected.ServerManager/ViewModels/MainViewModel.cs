@@ -2880,6 +2880,22 @@ namespace CoopServerManager.ViewModels
         {
             try
             {
+                // Prefer active Radmin VPN (26.x.x.x) or Hamachi (25.x.x.x) IP first so friends can connect immediately
+                foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    string desc = (nic.Name + " " + nic.Description).ToLowerInvariant();
+                    foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(ua.Address)) continue;
+                        byte[] b = ua.Address.GetAddressBytes();
+                        if (b[0] == 26 || desc.Contains("radmin"))
+                        {
+                            return ua.Address.ToString();
+                        }
+                    }
+                }
+
                 using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
                 socket.Connect("8.8.8.8", 65530);
                 if (socket.LocalEndPoint is IPEndPoint endPoint)

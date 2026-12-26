@@ -40,7 +40,7 @@ namespace CoopServerManager.Services
             var manifest = new FastDlManifest
             {
                 ServerName = serverName,
-                ModVersion = "1.2.4",
+                ModVersion = "1.2.5",
                 GameVersion = "v1.5.7",
                 TimestampUtc = DateTime.UtcNow
             };

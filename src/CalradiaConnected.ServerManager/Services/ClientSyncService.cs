@@ -383,26 +383,29 @@ namespace CoopServerManager.Services
             HashSet<string> favKeys,
             ConcurrentDictionary<string, ServerBrowserEntry> merged)
         {
-            NetManager? udpClient = null;
+            var managers = new List<NetManager>();
             try
             {
                 var sw = Stopwatch.StartNew();
-                var listener = new EventBasedNetListener();
-                listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, msgType) =>
+
+                void OnUnconnected(IPEndPoint remoteEndPoint, NetPacketReader reader)
                 {
                     try
                     {
+                        if (reader.AvailableBytes < 4) return;
                         string tag = reader.GetString();
                         if (!string.Equals(tag, "CC_LOBBY_INFO", StringComparison.Ordinal)) return;
 
+                        // Exact wire order matching NetworkServer.OnNetworkReceiveUnconnected:
+                        // name, port, curPlayers, maxPlayers, hasPassword, modVersion, activeModulesCsv, fastDlPort
                         string name = reader.GetString();
+                        int port = reader.GetInt();
                         int cur = reader.GetInt();
                         int max = reader.GetInt();
                         bool hasPass = reader.GetBool();
-                        int port = reader.GetInt();
-                        string modVer = reader.AvailableBytes > 0 ? reader.GetString() : "1.2.3";
+                        string modVer = reader.AvailableBytes > 0 ? reader.GetString() : "1.2.5";
                         string modulesCsv = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
-                        int fastDlPort = reader.AvailableBytes > 0 ? reader.GetInt() : port + 1;
+                        int fastDlPort = reader.AvailableBytes >= 4 ? reader.GetInt() : port + 1;
 
                         var activeMods = string.IsNullOrWhiteSpace(modulesCsv)
                             ? new List<string>()
@@ -410,7 +413,9 @@ namespace CoopServerManager.Services
                                         .Select(m => m.Trim())
                                         .ToList();
 
-                        string host = remoteEndPoint.Address.MapToIPv4().ToString();
+                        string host = remoteEndPoint.Address.IsIPv4MappedToIPv6
+                            ? remoteEndPoint.Address.MapToIPv4().ToString()
+                            : remoteEndPoint.Address.ToString();
                         int rttMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
 
                         var entry = new ServerBrowserEntry
@@ -426,7 +431,7 @@ namespace CoopServerManager.Services
                             EnableWarSails = activeMods.Any(m => string.Equals(m, "NavalDLC", StringComparison.OrdinalIgnoreCase)),
                             ActiveModules = activeMods,
                             PingMs = rttMs,
-                            SourceTag = host == "127.0.0.1" ? "Local" : "LAN"
+                            SourceTag = host == "127.0.0.1" ? "Local" : (host.StartsWith("26.") ? "Radmin VPN" : "LAN")
                         };
                         entry.IsFavorite = favKeys.Contains(entry.EndpointKey);
 
@@ -437,36 +442,98 @@ namespace CoopServerManager.Services
                         });
                     }
                     catch { }
-                };
+                }
 
-                udpClient = new NetManager(listener)
+                NetManager CreateMgr(IPAddress bindIp)
                 {
-                    UnconnectedMessagesEnabled = true,
-                    BroadcastReceiveEnabled = true
-                };
-                udpClient.Start();
+                    var listener = new EventBasedNetListener();
+                    listener.NetworkReceiveUnconnectedEvent += (ep, reader, _) => OnUnconnected(ep, reader);
+                    var mgr = new NetManager(listener)
+                    {
+                        UnconnectedMessagesEnabled = true,
+                        BroadcastReceiveEnabled = true,
+                        IPv6Enabled = false
+                    };
+                    mgr.Start(bindIp, IPAddress.IPv6Any, 0);
+                    return mgr;
+                }
 
                 var writer = new NetDataWriter();
                 writer.Put("CC_LOBBY_QUERY");
-
                 var portsToScan = new HashSet<int> { defaultGamePort, 4200, 4202, 7777 };
+
+                var primary = CreateMgr(IPAddress.Any);
+                managers.Add(primary);
                 foreach (int p in portsToScan)
                 {
                     if (p <= 0 || p > 65535) continue;
-                    try { udpClient.SendBroadcast(writer, p); } catch { }
-                    try { udpClient.SendUnconnectedMessage(writer, new IPEndPoint(IPAddress.Loopback, p)); } catch { }
+                    try { primary.SendBroadcast(writer, p); } catch { }
+                    try { primary.SendUnconnectedMessage(writer, new IPEndPoint(IPAddress.Loopback, p)); } catch { }
                 }
 
-                for (int i = 0; i < 16; i++)
+                // Multi-NIC directed broadcast (Radmin VPN 26.x.x.x, Hamachi, secondary Wi-Fi/Ethernet)
+                try
                 {
-                    udpClient.PollEvents();
-                    Thread.Sleep(55);
+                    foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                    {
+                        if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                        if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+
+                        foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                        {
+                            if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                            if (IPAddress.IsLoopback(ua.Address)) continue;
+
+                            IPAddress? subnetBcast = null;
+                            try
+                            {
+                                byte[] ipBytes = ua.Address.GetAddressBytes();
+                                byte[] maskBytes = ua.IPv4Mask.GetAddressBytes();
+                                if (ipBytes.Length == 4 && maskBytes.Length == 4)
+                                {
+                                    byte[] b = new byte[4];
+                                    for (int idx = 0; idx < 4; idx++) b[idx] = (byte)(ipBytes[idx] | ~maskBytes[idx]);
+                                    subnetBcast = new IPAddress(b);
+                                }
+                            }
+                            catch { }
+
+                            try
+                            {
+                                var nicMgr = CreateMgr(ua.Address);
+                                managers.Add(nicMgr);
+                                foreach (int p in portsToScan)
+                                {
+                                    if (p <= 0 || p > 65535) continue;
+                                    try { nicMgr.SendBroadcast(writer, p); } catch { }
+                                    if (subnetBcast != null)
+                                    {
+                                        try { nicMgr.SendUnconnectedMessage(writer, new IPEndPoint(subnetBcast, p)); } catch { }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                for (int i = 0; i < 20; i++)
+                {
+                    foreach (var mgr in managers)
+                    {
+                        try { mgr.PollEvents(); } catch { }
+                    }
+                    Thread.Sleep(50);
                 }
             }
             catch { }
             finally
             {
-                try { udpClient?.Stop(); } catch { }
+                foreach (var mgr in managers)
+                {
+                    try { mgr.Stop(); } catch { }
+                }
             }
         }
 
