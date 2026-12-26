@@ -1,0 +1,12 @@
+name = "calradia-connected-master"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Create your free KV namespace once via:
+#   npx wrangler kv namespace create SERVERS_KV
+# Then paste the returned id below and run:
+#   npx wrangler deploy
+#
+# [[kv_namespaces]]
+# binding = "SERVERS_KV"
+# id = "PASTE_YOUR_KV_NAMESPACE_ID_HERE"

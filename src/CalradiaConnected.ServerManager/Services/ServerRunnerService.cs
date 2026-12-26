@@ -794,6 +794,7 @@ namespace CoopServerManager.Services
                     ["serverName"] = config.ServerName ?? "Calradia Connected",
                     ["serverPassword"] = config.ServerPassword ?? string.Empty,
                     ["serverVisibility"] = config.ServerVisibility ?? "Public",
+                    ["masterServerUrl"] = config.MasterServerUrl ?? string.Empty,
                     ["maxPlayers"] = config.MaxPlayers,
                     ["serverTickRateHz"] = config.ServerTickRateHz,
                     ["disconnectTimeoutSec"] = config.DisconnectTimeoutSec,

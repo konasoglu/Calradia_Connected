@@ -148,8 +148,28 @@ namespace CalradiaConnected.Mod.Services
                         int curPlayers = srv?.Sessions.Count ?? 0;
                         int maxPlayers = srv?.MaxPlayers ?? 16;
                         bool hasPass = !string.IsNullOrWhiteSpace(srv?.RequiredServerPassword);
+                        string modsCsv = srv?.ActiveGameplayModulesCsv ?? string.Empty;
+                        var modList = modsCsv.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        bool hasWarSails = Array.Exists(modList, m => string.Equals(m.Trim(), "NavalDLC", StringComparison.OrdinalIgnoreCase));
+                        string modsJson = "[" + string.Join(",", Array.ConvertAll(modList, m => "\"" + m.Trim().Replace("\"", "") + "\"")) + "]";
 
-                        string json = $"{{\"status\":\"Online\",\"server\":\"CalradiaConnected\",\"serverName\":\"{srvName}\",\"gamePort\":{gamePort},\"fastDlPort\":{Port},\"currentPlayers\":{curPlayers},\"maxPlayers\":{maxPlayers},\"hasPassword\":{(hasPass ? "true" : "false")}}}";
+                        string json = $"{{\"status\":\"Online\",\"server\":\"CalradiaConnected\",\"serverName\":\"{srvName}\",\"modVersion\":\"{CalradiaConnected.Engine.ModContext.CurrentModVersion}\",\"gamePort\":{gamePort},\"fastDlPort\":{Port},\"currentPlayers\":{curPlayers},\"maxPlayers\":{maxPlayers},\"hasPassword\":{(hasPass ? "true" : "false")},\"enableWarSails\":{(hasWarSails ? "true" : "false")},\"activeModules\":{modsJson}}}";
+                        await WriteTextResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (rawUrl == "/manifest" || rawUrl == "/api/mods")
+                    {
+                        var srv = CalradiaConnected.Engine.ModContext.Server;
+                        string srvName = (srv?.ServerName ?? "Calradia Connected Sunucusu").Replace("\"", "\\\"");
+                        int gamePort = srv?.Port ?? (Port - 1);
+                        bool hasPass = !string.IsNullOrWhiteSpace(srv?.RequiredServerPassword);
+                        string modsCsv = srv?.ActiveGameplayModulesCsv ?? string.Empty;
+                        var modList = modsCsv.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        bool hasWarSails = Array.Exists(modList, m => string.Equals(m.Trim(), "NavalDLC", StringComparison.OrdinalIgnoreCase));
+                        string orderJson = "[" + string.Join(",", Array.ConvertAll(modList, m => "\"" + m.Trim().Replace("\"", "") + "\"")) + "]";
+
+                        string json = $"{{\"serverName\":\"{srvName}\",\"modVersion\":\"{CalradiaConnected.Engine.ModContext.CurrentModVersion}\",\"gameVersion\":\"v1.5.7\",\"gamePort\":{gamePort},\"hasPassword\":{(hasPass ? "true" : "false")},\"enableWarSails\":{(hasWarSails ? "true" : "false")},\"requiredLoadOrder\":{orderJson},\"modules\":[]}}";
                         await WriteTextResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json).ConfigureAwait(false);
                         return;
                     }

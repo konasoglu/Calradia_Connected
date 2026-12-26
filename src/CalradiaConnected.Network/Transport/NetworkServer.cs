@@ -267,7 +267,7 @@ namespace CalradiaConnected.Network.Transport
                 !req.ModVersion.StartsWith("1.2", StringComparison.OrdinalIgnoreCase))
             {
                 SendRejectResponse(peer,
-                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.2 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
+                    $"Sürüm uyumsuzluğu! Sunucu Calradia Connected v1.2.3 çalıştırıyor, sizin sürümünüz: v{req.ModVersion}. Lütfen modunuzu güncelleyin.");
                 return;
             }
 
@@ -462,6 +462,9 @@ namespace CalradiaConnected.Network.Transport
                     writer.Put(_sessions.Count);
                     writer.Put(MaxPlayers > 0 ? MaxPlayers : 16);
                     writer.Put(!string.IsNullOrWhiteSpace(RequiredServerPassword));
+                    writer.Put("1.2.3");
+                    writer.Put(ActiveGameplayModulesCsv ?? string.Empty);
+                    writer.Put(Port + 1);
                     _netManager.SendUnconnectedMessage(writer, endPoint);
                 }
             }

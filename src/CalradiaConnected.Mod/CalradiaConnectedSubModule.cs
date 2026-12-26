@@ -106,6 +106,8 @@ namespace CalradiaConnected.Mod
         private bool _pvpOverlaySubscribed = false;
         private float _despawnFlushTimer = 0f;
         private float _serverAutoSaveTimer = 0f;
+        private float _masterHeartbeatTimer = 30f;
+        private readonly string _standaloneServerId = Guid.NewGuid().ToString("N");
 
         // UDP Save Transfer Fallback state (when TCP FastDL port is blocked on LAN/Radmin)
         private readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte[]> _udpSaveChunks = new System.Collections.Concurrent.ConcurrentDictionary<int, byte[]>();
@@ -159,6 +161,22 @@ namespace CalradiaConnected.Mod
                     return;
                 }
                 Loc.SyncFromSystemCulture();
+            }
+            catch { }
+        }
+
+        private static void TrySetSteamRichPresenceServer(string endpoint)
+        {
+            try
+            {
+                var steamAsm = AppDomain.CurrentDomain.GetAssemblies()
+                    .FirstOrDefault(a => a.GetName().Name.IndexOf("Steamworks", StringComparison.OrdinalIgnoreCase) >= 0);
+                var friendsType = steamAsm?.GetType("Steamworks.SteamFriends");
+                var setRp = friendsType?.GetMethod("SetRichPresence", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                if (setRp != null)
+                {
+                    setRp.Invoke(null, new object[] { "cc_server", endpoint ?? string.Empty });
+                }
             }
             catch { }
         }
@@ -1208,6 +1226,8 @@ namespace CalradiaConnected.Mod
                     InformationManager.DisplayMessage(new InformationMessage(welcome, Colors.Green));
 
                     int fastDlPort = resp.FastDlPort > 0 ? resp.FastDlPort : port + 1;
+                    Common.Discovery.MasterServerClient.RecordRecentServer(host, port, fastDlPort, resp.ServerName);
+                    TrySetSteamRichPresenceServer($"{host}:{port}");
                     LoadDownloadedSaveOrStartGame(host, fastDlPort, resp.IsNewAccount);
                 });
             };
@@ -1736,6 +1756,7 @@ namespace CalradiaConnected.Mod
                 if (!_isServerProcess)
                 {
                     ModContext.IsClientSessionActive = false;
+                    TrySetSteamRichPresenceServer(string.Empty);
                     if (_client != null && _client.IsConnected)
                     {
                         _client.Disconnect();
@@ -1947,6 +1968,41 @@ namespace CalradiaConnected.Mod
                     {
                         _ipcCacheTimer = 0f;
                         _ipcHost.UpdateCacheOnTick();
+                    }
+
+                    // Standalone Dedicated Server Master Server heartbeat (only when embedded HTTP is active & ServerVisibility is Public)
+                    if (_embeddedSaveServer.IsRunning &&
+                        _server != null && _server.IsRunning &&
+                        string.Equals(_server.ServerVisibility, "Public", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _masterHeartbeatTimer += dt;
+                        if (_masterHeartbeatTimer >= 35f)
+                        {
+                            _masterHeartbeatTimer = 0f;
+                            string masterUrl = Common.Discovery.MasterServerClient.ResolveMasterServerUrl();
+                            if (!string.IsNullOrEmpty(masterUrl))
+                            {
+                                var mods = (_server.ActiveGameplayModulesCsv ?? string.Empty)
+                                    .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                                    .Select(m => m.Trim())
+                                    .ToList();
+                                var dto = new Common.Discovery.MasterServerHeartbeatDto
+                                {
+                                    ServerId = _standaloneServerId,
+                                    ServerName = _server.ServerName,
+                                    Host = string.Empty,
+                                    GamePort = _server.Port,
+                                    FastDlPort = _embeddedSaveServer.Port,
+                                    CurrentPlayers = _server.Sessions.Count,
+                                    MaxPlayers = _server.MaxPlayers,
+                                    HasPassword = !string.IsNullOrWhiteSpace(_server.RequiredServerPassword),
+                                    ModVersion = ModContext.CurrentModVersion,
+                                    EnableWarSails = mods.Any(m => string.Equals(m, "NavalDLC", StringComparison.OrdinalIgnoreCase)),
+                                    ActiveModules = mods
+                                };
+                                _ = System.Threading.Tasks.Task.Run(() => Common.Discovery.MasterServerClient.SendHeartbeatAsync(masterUrl, dto));
+                            }
+                        }
                     }
 
                     if (GameStateManager.Current?.ActiveState is MapState)

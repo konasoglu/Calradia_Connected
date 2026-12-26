@@ -583,7 +583,18 @@ namespace CalradiaConnected.Common.Localization
             ["1v1 Arena Duel Challenge"] = new[] { "Wyzwanie na pojedynek 1v1", "1v1-Arena-Duell-Herausforderung", "Вызов на дуэль 1 на 1", "Défi de duel d'arène 1c1", "Sfida a duello 1v1", "1v1 竞技场决斗邀请" },
             ["Accept Duel"] = new[] { "Przyjmij pojedynek", "Duell annehmen", "Принять дуэль", "Accepter le duel", "Accetta duello", "接受决斗" },
             ["↻ [Free-For-All Arena] Respawned! (Press TAB to leave)"] = new[] { "↻ [Arena FFA] Odrodzono! (TAB, aby wyjść)", "↻ [FFA-Arena] Wiederbelebt! (TAB zum Verlassen)", "↻ [Арена] Вы возродились! (TAB — выйти)", "↻ [Arène FFA] Réapparu ! (TAB pour quitter)", "↻ [Arena FFA] Rinato! (Premi TAB per uscire)", "↻ [自由竞技场] 已复活！（按 TAB 离开）" },
-            ["⚔ [Free-For-All Arena] Friendly Fire ON & Continuous Respawn! Press TAB anytime to leave."] = new[] { "⚔ [Arena FFA] Ogień sojuszniczy WŁ. i ciągłe odradzanie! Naciśnij TAB, aby wyjść.", "⚔ [FFA-Arena] Eigenbeschuss AN & Endlos-Respawn! Drücke jederzeit TAB zum Verlassen.", "⚔ [Арена] Урон по всем ВКЛ и бесконечное возрождение! Нажмите TAB для выхода.", "⚔ [Arène FFA] Tir allié ACTIVÉ et réapparition continue ! Appuyez sur TAB pour quitter.", "⚔ [Arena FFA] Fuoco amico ATTIVO e rinascita continua! Premi TAB per uscire.", "⚔ [自由竞技场] 全员伤害开启 & 无限复活！随时按 TAB 离开。" }
+            ["⚔ [Free-For-All Arena] Friendly Fire ON & Continuous Respawn! Press TAB anytime to leave."] = new[] { "⚔ [Arena FFA] Ogień sojuszniczy WŁ. i ciągłe odradzanie! Naciśnij TAB, aby wyjść.", "⚔ [FFA-Arena] Eigenbeschuss AN & Endlos-Respawn! Drücke jederzeit TAB zum Verlassen.", "⚔ [Арена] Урон по всем ВКЛ и бесконечное возрождение! Нажмите TAB для выхода.", "⚔ [Arène FFA] Tir allié ACTIVÉ et réapparition continue ! Appuyez sur TAB pour quitter.", "⚔ [Arena FFA] Fuoco amico ATTIVO e rinascita continua! Premi TAB per uscire.", "⚔ [自由竞技场] 全员伤害开启 & 无限复活！随时按 TAB 离开。" },
+
+            // v1.2.3 Global Server Browser & 1-Click Mod Profile Sync
+            ["Server Browser"] = new[] { "Przeglądarka serwerów", "Server-Browser", "Браузер серверов", "Navigateur de serveurs", "Browser server", "服务器浏览器" },
+            ["Sync Mods"] = new[] { "Synchronizuj mody", "Mods synchronisieren", "Синхр. моды", "Sync. mods", "Sincronizza mod", "同步模组" },
+            ["Filter: All Servers"] = new[] { "Filtr: Wszystkie", "Filter: Alle Server", "Фильтр: Все серверы", "Filtre : Tous", "Filtro: Tutti", "筛选：全部服务器" },
+            ["Filter: Open Only"] = new[] { "Filtr: Bez hasła", "Filter: Ohne Passwort", "Фильтр: Без пароля", "Filtre : Ouverts", "Filtro: Aperti", "筛选：仅无密码" },
+            ["Filter: Mod Ready"] = new[] { "Filtr: Zgodne mody", "Filter: Mods kompatibel", "Фильтр: Совместимые", "Filtre : Mods prêts", "Filtro: Compatibili", "筛选：模组兼容" },
+            ["Filter: Favorites"] = new[] { "Filtr: Ulubione", "Filter: Favoriten", "Фильтр: Избранное", "Filtre : Favoris", "Filtro: Preferiti", "筛选：仅收藏" },
+            ["Server Mod Profile Sync"] = new[] { "Synchronizacja profilu modów", "Server-Mod-Profil-Sync", "Синхронизация модов сервера", "Synchronisation des mods", "Sincronizzazione mod server", "服务器模组配置同步" },
+            ["1-Click Sync"] = new[] { "Synchronizuj (1 klik)", "1-Klick-Sync", "Синхр. в 1 клик", "Sync. en 1 clic", "Sincronizza (1 clic)", "一键同步" },
+            ["Mod Sync Complete"] = new[] { "Synchronizacja zakończona", "Mod-Sync abgeschlossen", "Синхронизация завершена", "Synchronisation terminée", "Sincronizzazione completata", "模组同步完成" }
         };
     }
 }

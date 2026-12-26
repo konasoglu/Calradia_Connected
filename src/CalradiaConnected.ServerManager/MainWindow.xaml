@@ -876,10 +876,18 @@
                                         </StackPanel>
                                     </Grid>
 
-                                    <Border Background="#10141D" CornerRadius="6" Padding="10,8" Margin="0,0,0,14" BorderBrush="#2C3547" BorderThickness="1">
+                                    <Border Background="#10141D" CornerRadius="6" Padding="10,8" Margin="0,0,0,10" BorderBrush="#2C3547" BorderThickness="1">
                                         <StackPanel>
                                             <CheckBox IsChecked="{Binding EnableFastDl}" Content="{Binding Lang[FastDlChk]}" FontWeight="Bold" FontSize="11" Foreground="#E6E8EE" Margin="0,0,0,4" />
                                             <TextBlock Text="{Binding Lang[FastDlDesc]}" FontSize="9.5" Foreground="#748196" Margin="20,-2,0,0" FontFamily="Segoe UI, sans-serif" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="#10141D" CornerRadius="6" Padding="10,8" Margin="0,0,0,14" BorderBrush="#2C3547" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Lang[MasterServerUrlLabel]}" FontSize="10.5" FontWeight="Bold" Foreground="#F4D58D" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding MasterServerUrl, UpdateSourceTrigger=PropertyChanged}" Height="30" FontSize="11.5" ToolTip="https://calradia-master.your-subdomain.workers.dev" />
+                                            <TextBlock Text="{Binding Lang[MasterServerUrlHint]}" FontSize="9" Foreground="#748196" TextWrapping="Wrap" Margin="0,4,0,0" FontFamily="Segoe UI, sans-serif" />
                                         </StackPanel>
                                     </Border>
 
@@ -1337,6 +1345,7 @@
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="195" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -1345,12 +1354,14 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="170" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="80" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="90" />
-                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
@@ -1363,23 +1374,54 @@
                             <TextBlock Grid.Column="4" Text="{Binding Lang[GamePortLabelShort]}" VerticalAlignment="Center" FontWeight="Bold" FontSize="11" Foreground="#93A0B4" Margin="10,0,6,0" />
                             <TextBox Grid.Column="5" Text="{Binding ConnectGamePort, UpdateSourceTrigger=PropertyChanged}" Height="34" FontSize="13" />
 
-                            <Button Grid.Column="7" Command="{Binding CheckServerModsCommand}" Content="{Binding Lang[CheckModsBtn]}" Background="#8C232C" Foreground="#FFF4E0" BorderBrush="#C9A24B" BorderThickness="1.5" Padding="14,4" FontWeight="Bold" FontSize="11.5" Cursor="Hand" />
+                            <Button Grid.Column="7" Command="{Binding CheckServerModsCommand}" Content="{Binding Lang[CheckModsBtn]}" Background="#8C232C" Foreground="#FFF4E0" BorderBrush="#C9A24B" BorderThickness="1.5" Padding="12,4" FontWeight="Bold" FontSize="11.5" Cursor="Hand" />
+                            <Button Grid.Column="9" Command="{Binding ScanBrowserServersCommand}" Content="{Binding Lang[ScanServersBtn]}" Background="#1B4332" Foreground="#FFF4E0" BorderBrush="#40916C" BorderThickness="1.5" Padding="12,4" FontWeight="Bold" FontSize="11.5" Cursor="Hand" />
                         </Grid>
                     </Border>
 
-                    <!-- Main Missing Mods & Download Card -->
-                    <Border Grid.Row="1" Background="#151A23" CornerRadius="8" Padding="14" BorderBrush="#374359" BorderThickness="1.5">
+                    <!-- Live Global / LAN / Radmin / Favorites Server Browser -->
+                    <Border Grid.Row="1" Background="#151A23" CornerRadius="8" Padding="12,10" Margin="0,0,0,10" BorderBrush="#374359" BorderThickness="1.5">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Lang[ServerBrowserTitle]}" FontSize="11" FontWeight="Bold" Foreground="#F4D58D" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding BrowserStatusText}" FontSize="10.5" Foreground="#93A0B4" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding DiscoveredBrowserServers}" SelectedItem="{Binding SelectedBrowserServer}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvLock], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding LockDisplay}" Width="46" />
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvName], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding ServerName}" Width="2*" />
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvAddress], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding EndpointKey}" Width="1.2*" />
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvPlayers], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding PlayersDisplay}" Width="70" />
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvPing], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding PingDisplay}" Width="68" />
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvMods], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding ModsDisplay}" Width="1*" />
+                                    <DataGridTextColumn Header="{Binding DataContext.Lang[ColSrvSource], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding SourceTag}" Width="74" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Main Missing Mods & 1-Click Profile Sync Card -->
+                    <Border Grid.Row="2" Background="#151A23" CornerRadius="8" Padding="14" BorderBrush="#374359" BorderThickness="1.5">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Text="{Binding ClientSyncStatus}" FontSize="12" FontWeight="Bold" Foreground="#F4D58D" Margin="0,0,0,10" />
+                            <TextBlock Grid.Row="0" Text="{Binding ClientSyncStatus}" FontSize="12" FontWeight="Bold" Foreground="#F4D58D" Margin="0,0,0,8" TextWrapping="Wrap" />
 
-                            <DataGrid Grid.Row="1" ItemsSource="{Binding ClientMissingModules}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,0,0,10">
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding ClientMissingModules}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,0,0,8">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="{Binding DataContext.Lang[ColModName], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding Name}" Width="2*" />
                                     <DataGridTextColumn Header="{Binding DataContext.Lang[ColModId], RelativeSource={RelativeSource AncestorType=DataGrid}}" Binding="{Binding Id}" Width="*" />
@@ -1388,9 +1430,20 @@
                                 </DataGrid.Columns>
                             </DataGrid>
 
-                            <ProgressBar Grid.Row="2" Value="{Binding ClientSyncProgress}" Height="14" Margin="0,0,0,10" Background="#10141D" Foreground="#10B981" />
+                            <ProgressBar Grid.Row="2" Value="{Binding ClientSyncProgress}" Height="12" Margin="0,0,0,8" Background="#10141D" Foreground="#10B981" />
 
-                            <Grid Grid.Row="3">
+                            <Grid Grid.Row="3" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Button Grid.Column="0" Command="{Binding ApplySyncedProfileCommand}" Height="32" Background="#1E2534" Foreground="#F4D58D" BorderBrush="#C9A24B" BorderThickness="1" FontWeight="Bold" FontSize="11" Cursor="Hand" Content="{Binding Lang[SyncLoadOrderBtn]}" />
+                                <Button Grid.Column="2" Command="{Binding RestoreLauncherBackupCommand}" Height="32" Background="#1E2534" Foreground="#CBD5E1" BorderBrush="#49566F" BorderThickness="1" FontWeight="Bold" FontSize="11" Cursor="Hand" Content="{Binding Lang[RestoreLauncherBtn]}" />
+                            </Grid>
+
+                            <Grid Grid.Row="4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="10" />

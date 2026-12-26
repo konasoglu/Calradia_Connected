@@ -9,8 +9,10 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using CalradiaConnected.Common.Discovery;
 using CalradiaConnected.Common.Localization;
 using CalradiaConnected.Engine;
+using CalradiaConnected.Mod.Services;
 using LiteNetLib.Utils;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -38,16 +40,28 @@ namespace CalradiaConnected.Mod.UI
         public string ServerName { get; set; } = "Calradia Connected";
         public string Host { get; set; } = "127.0.0.1";
         public int Port { get; set; } = 4200;
+        public int FastDlPort { get; set; } = 4201;
         public int CurrentPlayers { get; set; }
         public int MaxPlayers { get; set; } = 16;
         public bool HasPassword { get; set; }
+        public int PingMs { get; set; } = -1;
+        public string ModVersion { get; set; } = "1.2.3";
+        public bool EnableWarSails { get; set; }
+        public List<string> ActiveModules { get; set; } = new List<string>();
+        public int MissingModuleCount { get; set; }
+        public string MissingModulesSummary { get; set; } = string.Empty;
+        public bool IsFavorite { get; set; }
         public string SourceTag { get; set; } = "LAN";
 
         public string ToDisplayLine()
         {
+            string favStar = IsFavorite ? "★ " : "";
             string lockTag = HasPassword ? Loc.T("[ŞİFRELİ]", "[LOCKED]") : Loc.T("[AÇIK]", "[OPEN]");
-            string playerLabel = Loc.T("Oyuncu", "Players");
-            return $"{lockTag}  {ServerName}  |  {playerLabel}: {CurrentPlayers}/{MaxPlayers}  |  {Host}:{Port} ({SourceTag})";
+            string pingStr = PingMs >= 0 ? $"{PingMs}ms" : "—";
+            string modTag = MissingModuleCount > 0
+                ? Loc.F("[⚠ {0} Mod]", "[⚠ {0} Mod(s)]", MissingModuleCount)
+                : (EnableWarSails ? "[✓ War Sails]" : Loc.T("[✓ Uyumlu]", "[✓ Ready]"));
+            return $"{favStar}{lockTag} {ServerName} | {CurrentPlayers}/{MaxPlayers} | {pingStr} | {modTag} ({SourceTag})";
         }
     }
 
@@ -67,10 +81,14 @@ namespace CalradiaConnected.Mod.UI
         private bool _isLobbyVisible;
         private bool _isCreditsVisible;
         private bool _isLanguageMenuOpen;
+        private int _lobbyFilterMode = 0; // 0=All, 1=OpenOnly, 2=ModCompatible, 3=Favorites
+        private int _lobbyPageIndex = 0;
+        private const int LobbyPageSize = 5;
         private string _lobbyStatusText = Loc.T(
-            "Ağdaki ve Steam'deki açık sunucular taranıyor...",
-            "Scanning LAN and Steam servers...");
+            "Genel, LAN, Steam ve Favori sunucular taranıyor...",
+            "Scanning Global, LAN, Steam and Favorite servers...");
         private readonly List<DiscoveredLobbyServer> _discoveredServers = new List<DiscoveredLobbyServer>();
+        private readonly List<DiscoveredLobbyServer> _filteredServers = new List<DiscoveredLobbyServer>();
 
         public CalradiaConnectedLoginVM(
             ClientCredentials creds,
@@ -95,7 +113,7 @@ namespace CalradiaConnected.Mod.UI
 
         [DataSourceProperty]
         public string TitleText => _isLobbyVisible
-            ? Loc.T("KALRADYA LOBİSİ (AĞ & STEAM)", "CALRADIA LOBBY (LAN & STEAM)")
+            ? Loc.T("GENEL SUNUCU TARAYICISI", "SERVER BROWSER (GLOBAL / LAN / STEAM)")
             : Loc.T("KALRADYA'YA KATIL", "JOIN CALRADIA");
 
         [DataSourceProperty]
@@ -105,8 +123,8 @@ namespace CalradiaConnected.Mod.UI
 
         [DataSourceProperty]
         public string LobbyTabButtonText => _isLobbyVisible
-            ? Loc.T("▶ Lobi (Ağ / Steam)", "▶ Lobby (LAN / Steam)")
-            : Loc.T("Lobi (Ağ / Steam)", "Lobby (LAN / Steam)");
+            ? Loc.T("▶ Sunucu Tarayıcısı", "▶ Server Browser")
+            : Loc.T("Sunucu Tarayıcısı", "Server Browser");
 
         [DataSourceProperty]
         public bool IsMainPanelVisible => !_isCreditsVisible;
@@ -312,8 +330,48 @@ namespace CalradiaConnected.Mod.UI
 
         [DataSourceProperty]
         public string RememberMeButtonText => _rememberMe
-            ? Loc.T("[X] Beni Hatırla (Aktif)", "[X] Remember Me (On)")
-            : Loc.T("[  ] Beni Hatırla (Kapalı)", "[  ] Remember Me (Off)");
+            ? Loc.T("[X] Beni Hatırla", "[X] Remember Me")
+            : Loc.T("[  ] Beni Hatırla", "[  ] Remember Me");
+
+        [DataSourceProperty]
+        public string FavoriteButtonText
+        {
+            get
+            {
+                bool isFav = IsCurrentEndpointFavorite();
+                return isFav
+                    ? Loc.T("★ Favorilerde", "★ Favorited")
+                    : Loc.T("☆ Favori Ekle", "☆ Add Favorite");
+            }
+        }
+
+        [DataSourceProperty]
+        public string SyncModsButtonText => Loc.T("Modları Eşitle", "Sync Mods");
+
+        [DataSourceProperty]
+        public string LobbyFilterButtonText => _lobbyFilterMode switch
+        {
+            1 => Loc.T("Filtre: Şifresiz", "Filter: Open Only"),
+            2 => Loc.T("Filtre: Mod Uyumlu", "Filter: Mod Ready"),
+            3 => Loc.T("Filtre: Favoriler", "Filter: Favorites"),
+            _ => Loc.T("Filtre: Tümü", "Filter: All Servers")
+        };
+
+        [DataSourceProperty]
+        public bool HasMultipleLobbyPages => TotalLobbyPages > 1;
+
+        [DataSourceProperty]
+        public string LobbyPageText => Loc.F("Sayfa {0}/{1}", "Page {0}/{1}", _lobbyPageIndex + 1, Math.Max(1, TotalLobbyPages));
+
+        private int TotalLobbyPages => Math.Max(1, (_filteredServers.Count + LobbyPageSize - 1) / LobbyPageSize);
+
+        private bool IsCurrentEndpointFavorite()
+        {
+            string h = (_serverIp ?? "").Trim();
+            int p = int.TryParse((_serverPort ?? "").Trim(), out int parsed) && parsed > 0 ? parsed : 4200;
+            var list = MasterServerClient.LoadSavedBookmarks();
+            return list.Any(b => b.IsFavorite && string.Equals(b.Host, h, StringComparison.OrdinalIgnoreCase) && b.GamePort == p);
+        }
 
         public void ExecuteToggleLanguageMenu()
         {
@@ -406,28 +464,49 @@ namespace CalradiaConnected.Mod.UI
             }
         }
 
-        [DataSourceProperty]
-        public bool HasLobbySlot0 => _discoveredServers.Count > 0;
-        [DataSourceProperty]
-        public string LobbySlot0Text => _discoveredServers.Count > 0 ? _discoveredServers[0].ToDisplayLine() : "";
+        private DiscoveredLobbyServer? GetVisibleServerAtSlot(int slot)
+        {
+            int idx = _lobbyPageIndex * LobbyPageSize + slot;
+            return idx >= 0 && idx < _filteredServers.Count ? _filteredServers[idx] : null;
+        }
 
-        [DataSourceProperty]
-        public bool HasLobbySlot1 => _discoveredServers.Count > 1;
-        [DataSourceProperty]
-        public string LobbySlot1Text => _discoveredServers.Count > 1 ? _discoveredServers[1].ToDisplayLine() : "";
+        [DataSourceProperty] public bool HasLobbySlot0 => GetVisibleServerAtSlot(0) != null;
+        [DataSourceProperty] public string LobbySlot0Text => GetVisibleServerAtSlot(0)?.ToDisplayLine() ?? "";
 
-        [DataSourceProperty]
-        public bool HasLobbySlot2 => _discoveredServers.Count > 2;
-        [DataSourceProperty]
-        public string LobbySlot2Text => _discoveredServers.Count > 2 ? _discoveredServers[2].ToDisplayLine() : "";
+        [DataSourceProperty] public bool HasLobbySlot1 => GetVisibleServerAtSlot(1) != null;
+        [DataSourceProperty] public string LobbySlot1Text => GetVisibleServerAtSlot(1)?.ToDisplayLine() ?? "";
 
-        [DataSourceProperty]
-        public bool HasLobbySlot3 => _discoveredServers.Count > 3;
-        [DataSourceProperty]
-        public string LobbySlot3Text => _discoveredServers.Count > 3 ? _discoveredServers[3].ToDisplayLine() : "";
+        [DataSourceProperty] public bool HasLobbySlot2 => GetVisibleServerAtSlot(2) != null;
+        [DataSourceProperty] public string LobbySlot2Text => GetVisibleServerAtSlot(2)?.ToDisplayLine() ?? "";
+
+        [DataSourceProperty] public bool HasLobbySlot3 => GetVisibleServerAtSlot(3) != null;
+        [DataSourceProperty] public string LobbySlot3Text => GetVisibleServerAtSlot(3)?.ToDisplayLine() ?? "";
+
+        [DataSourceProperty] public bool HasLobbySlot4 => GetVisibleServerAtSlot(4) != null;
+        [DataSourceProperty] public string LobbySlot4Text => GetVisibleServerAtSlot(4)?.ToDisplayLine() ?? "";
+
+        private void RebuildFilteredServers()
+        {
+            _filteredServers.Clear();
+            foreach (var srv in _discoveredServers)
+            {
+                if (_lobbyFilterMode == 1 && srv.HasPassword) continue;
+                if (_lobbyFilterMode == 2 && srv.MissingModuleCount > 0) continue;
+                if (_lobbyFilterMode == 3 && !srv.IsFavorite) continue;
+                _filteredServers.Add(srv);
+            }
+
+            if (_lobbyPageIndex >= TotalLobbyPages) _lobbyPageIndex = Math.Max(0, TotalLobbyPages - 1);
+            RefreshLobbySlotsProperties();
+        }
 
         private void RefreshLobbySlotsProperties()
         {
+            OnPropertyChangedWithValue(LobbyFilterButtonText, nameof(LobbyFilterButtonText));
+            OnPropertyChangedWithValue(HasMultipleLobbyPages, nameof(HasMultipleLobbyPages));
+            OnPropertyChangedWithValue(LobbyPageText, nameof(LobbyPageText));
+            OnPropertyChangedWithValue(FavoriteButtonText, nameof(FavoriteButtonText));
+            OnPropertyChangedWithValue(SyncModsButtonText, nameof(SyncModsButtonText));
             OnPropertyChangedWithValue(HasLobbySlot0, nameof(HasLobbySlot0));
             OnPropertyChangedWithValue(LobbySlot0Text, nameof(LobbySlot0Text));
             OnPropertyChangedWithValue(HasLobbySlot1, nameof(HasLobbySlot1));
@@ -436,6 +515,143 @@ namespace CalradiaConnected.Mod.UI
             OnPropertyChangedWithValue(LobbySlot2Text, nameof(LobbySlot2Text));
             OnPropertyChangedWithValue(HasLobbySlot3, nameof(HasLobbySlot3));
             OnPropertyChangedWithValue(LobbySlot3Text, nameof(LobbySlot3Text));
+            OnPropertyChangedWithValue(HasLobbySlot4, nameof(HasLobbySlot4));
+            OnPropertyChangedWithValue(LobbySlot4Text, nameof(LobbySlot4Text));
+        }
+
+        public void ExecuteCycleLobbyFilter()
+        {
+            _lobbyFilterMode = (_lobbyFilterMode + 1) % 4;
+            _lobbyPageIndex = 0;
+            RebuildFilteredServers();
+        }
+
+        public void ExecuteLobbyPrevPage()
+        {
+            if (_lobbyPageIndex > 0)
+            {
+                _lobbyPageIndex--;
+                RefreshLobbySlotsProperties();
+            }
+        }
+
+        public void ExecuteLobbyNextPage()
+        {
+            if (_lobbyPageIndex + 1 < TotalLobbyPages)
+            {
+                _lobbyPageIndex++;
+                RefreshLobbySlotsProperties();
+            }
+        }
+
+        public void ExecuteToggleFavoriteCurrent()
+        {
+            string h = (_serverIp ?? "").Trim();
+            int p = int.TryParse((_serverPort ?? "").Trim(), out int parsed) && parsed > 0 ? parsed : 4200;
+            if (string.IsNullOrWhiteSpace(h)) return;
+
+            bool isNowFav = MasterServerClient.ToggleFavorite(h, p, p + 1);
+            OnPropertyChangedWithValue(FavoriteButtonText, nameof(FavoriteButtonText));
+            StatusText = isNowFav
+                ? Loc.F("★ {0}:{1} favori sunuculara eklendi!", "★ Added {0}:{1} to favorite servers!", h, p)
+                : Loc.F("☆ {0}:{1} favorilerden çıkarıldı.", "☆ Removed {0}:{1} from favorites.", h, p);
+        }
+
+        public void ExecuteSyncModsForCurrent()
+        {
+            string h = (_serverIp ?? "").Trim();
+            int p = int.TryParse((_serverPort ?? "").Trim(), out int parsed) && parsed > 0 ? parsed : 4200;
+            if (string.IsNullOrWhiteSpace(h))
+            {
+                StatusText = Loc.T("Önce bir Sunucu IP adresi girin!", "Enter a Server IP address first!");
+                return;
+            }
+            RunOneClickModProfileCheckAndPrompt(h, p + 1);
+        }
+
+        private void RunOneClickModProfileCheckAndPrompt(string host, int fastDlPort)
+        {
+            StatusText = Loc.F("⟳ {0}:{1} sunucusunun mod profili kontrol ediliyor...", "⟳ Checking mod profile on {0}:{1}...", host, fastDlPort);
+            Task.Run(async () =>
+            {
+                var assessment = await InGameModProfileSyncService.FetchAndAssessServerModsAsync(host, fastDlPort);
+                ModContext.Dispatcher.Enqueue(() =>
+                {
+                    if (assessment == null)
+                    {
+                        StatusText = Loc.F("Mod manifestine ulaşılamadı ({0}:{1}).", "Could not reach server mod manifest ({0}:{1}).", host, fastDlPort);
+                        return;
+                    }
+
+                    if (assessment.IsFullyCompatible)
+                    {
+                        StatusText = Loc.F("✓ '{0}' sunucusuyla tüm modlarınız %100 uyumlu! Bağlanabilirsiniz.", "✓ All mods match '{0}' 100%! Ready to connect.", assessment.ServerName);
+                        return;
+                    }
+
+                    var lines = new List<string>();
+                    if (assessment.MissingWarSailsDlc)
+                    {
+                        lines.Add("• " + Loc.T("War Sails (NavalDLC) DLC eksik!", "War Sails (NavalDLC) DLC is not installed!"));
+                    }
+                    foreach (var m in assessment.MissingDownloadableMods)
+                    {
+                        lines.Add($"• [FastDL İndirilebilir] {m.Name} ({m.Id}) - {m.FileSizeBytes / (1024.0 * 1024.0):N1} MB");
+                    }
+                    foreach (var d in assessment.InstalledButDisabledMods)
+                    {
+                        lines.Add($"• [{Loc.T("Yüklü ama Kapalı", "Installed but Disabled")}] {d}");
+                    }
+                    foreach (var u in assessment.MissingUnavailableMods)
+                    {
+                        lines.Add($"• [{Loc.T("Eksik Mod", "Missing Mod")}] {u}");
+                    }
+
+                    string summary = string.Join("\n", lines);
+                    bool canAutoSync = assessment.MissingDownloadableMods.Count > 0 || assessment.InstalledButDisabledMods.Count > 0;
+
+                    if (canAutoSync)
+                    {
+                        InformationManager.ShowInquiry(new InquiryData(
+                            titleText: Loc.T("Sunucu Mod Profili Eşitleme", "Server Mod Profile Sync"),
+                            text: Loc.F("'{0}' sunucusuna bağlanmak için şu mod değişiklikleri gerekiyor:\n\n{1}\n\nTek tıkla eksik modları FastDL üzerinden indirip Bannerlord mod yükleme sırasını (LauncherData.xml) otomatik eşitleyelim mi?",
+                                        "The following mod changes are required for '{0}':\n\n{1}\n\nDownload missing mods via FastDL and automatically sync your Bannerlord mod load order (LauncherData.xml)?",
+                                        assessment.ServerName, summary),
+                            isAffirmativeOptionShown: true,
+                            isNegativeOptionShown: true,
+                            affirmativeText: Loc.T("Tek Tıkla Eşitle", "1-Click Sync"),
+                            negativeText: Loc.T("İptal", "Cancel"),
+                            affirmativeAction: () =>
+                            {
+                                StatusText = Loc.T("⟳ Sunucu mod profili eşitleniyor...", "⟳ Syncing server mod profile...");
+                                Task.Run(async () =>
+                                {
+                                    var res = await InGameModProfileSyncService.SyncProfileAndApplyLoadOrderAsync(
+                                        assessment,
+                                        msg => ModContext.Dispatcher.Enqueue(() => StatusText = msg));
+                                    ModContext.Dispatcher.Enqueue(() =>
+                                    {
+                                        StatusText = res.Message;
+                                        InformationManager.ShowInquiry(new InquiryData(
+                                            titleText: res.Success ? Loc.T("Mod Profili Eşitlendi!", "Mod Profile Synced!") : Loc.T("Eşitleme Hatası", "Sync Error"),
+                                            text: res.Message,
+                                            isAffirmativeOptionShown: true,
+                                            isNegativeOptionShown: false,
+                                            affirmativeText: Loc.T("Tamam", "OK"),
+                                            negativeText: null,
+                                            affirmativeAction: null,
+                                            negativeAction: null));
+                                    });
+                                });
+                            },
+                            negativeAction: null));
+                    }
+                    else
+                    {
+                        StatusText = Loc.F("⚠ Mod/DLC uyumsuzluğu tespit edildi: {0}", "⚠ Mod/DLC mismatch detected: {0}", summary.Replace("\n", " | "));
+                    }
+                });
+            });
         }
 
         public void ExecuteToggleRememberMe()
@@ -469,9 +685,11 @@ namespace CalradiaConnected.Mod.UI
         public void ExecuteRefreshLobby()
         {
             LobbyStatusText = Loc.T(
-                "Yerel ağ (LAN) ve Steam arkadaş ağı üzerindeki sunucular aranıyor...",
-                "Scanning LAN and Steam friend networks for servers...");
+                "Genel Master Server, LAN/Radmin, Steam ve Favori sunucular taranıyor...",
+                "Scanning Global Master Server, LAN/Radmin, Steam and Favorite servers...");
             _discoveredServers.Clear();
+            _filteredServers.Clear();
+            _lobbyPageIndex = 0;
             RefreshLobbySlotsProperties();
 
             string currentIp = (_serverIp ?? "127.0.0.1").Trim();
@@ -484,13 +702,13 @@ namespace CalradiaConnected.Mod.UI
                 {
                     _discoveredServers.Clear();
                     _discoveredServers.AddRange(found);
-                    RefreshLobbySlotsProperties();
+                    RebuildFilteredServers();
 
                     if (_discoveredServers.Count > 0)
                     {
                         LobbyStatusText = Loc.F(
-                            "{0} aktif sunucu bulundu! Katılmak istediğiniz sunucuya tıklayın:",
-                            "{0} active server(s) found! Click a server to select it:",
+                            "{0} aktif sunucu bulundu! Katılmak veya modlarını eşitlemek için tıklayın:",
+                            "{0} active server(s) found! Click a server to select or sync mods:",
                             _discoveredServers.Count);
                     }
                     else
@@ -503,15 +721,26 @@ namespace CalradiaConnected.Mod.UI
             });
         }
 
-        private void SelectLobbyServerAtIndex(int index)
+        private void SelectLobbyServerAtIndex(int slotIndex)
         {
-            if (index < 0 || index >= _discoveredServers.Count) return;
-            var srv = _discoveredServers[index];
+            var srv = GetVisibleServerAtSlot(slotIndex);
+            if (srv == null) return;
 
             ServerIp = srv.Host;
             ServerPort = srv.Port.ToString();
 
             ExecuteShowDirectConnect();
+            OnPropertyChangedWithValue(FavoriteButtonText, nameof(FavoriteButtonText));
+
+            if (srv.MissingModuleCount > 0)
+            {
+                StatusText = Loc.F(
+                    "[⚠ MOD FARKI] '{0}' için eksik/kapalı modlar: {1}. Tek tıkla eşitleme açılıyor...",
+                    "[⚠ MOD MISMATCH] Missing/disabled mods for '{0}': {1}. Opening 1-click sync...",
+                    srv.ServerName, srv.MissingModulesSummary);
+                RunOneClickModProfileCheckAndPrompt(srv.Host, srv.FastDlPort > 0 ? srv.FastDlPort : srv.Port + 1);
+                return;
+            }
 
             if (srv.HasPassword)
             {
@@ -534,6 +763,7 @@ namespace CalradiaConnected.Mod.UI
         public void ExecuteSelectLobbySlot1() => SelectLobbyServerAtIndex(1);
         public void ExecuteSelectLobbySlot2() => SelectLobbyServerAtIndex(2);
         public void ExecuteSelectLobbySlot3() => SelectLobbyServerAtIndex(3);
+        public void ExecuteSelectLobbySlot4() => SelectLobbyServerAtIndex(4);
 
         public void ExecuteConnect()
         {
@@ -618,8 +848,42 @@ namespace CalradiaConnected.Mod.UI
         private static async Task<List<DiscoveredLobbyServer>> ScanNetworkAndSteamServersAsync(string targetIp, int targetPort)
         {
             var results = new Dictionary<string, DiscoveredLobbyServer>(StringComparer.OrdinalIgnoreCase);
+            var localModules = InGameModProfileSyncService.GetLoadedModuleIds();
+            var bookmarks = MasterServerClient.LoadSavedBookmarks();
+            var favoriteKeys = new HashSet<string>(
+                bookmarks.Where(b => b.IsFavorite).Select(b => $"{b.Host}:{b.GamePort}"),
+                StringComparer.OrdinalIgnoreCase);
 
-            // 1. Collect candidate endpoints (Localhost, Configured IP, LAN Broadcast, and Steam Friends Rich Presence)
+            // 0. Fetch Public Global Master Server List (if configured/reachable)
+            try
+            {
+                var publicServers = await MasterServerClient.FetchPublicServersAsync(null);
+                foreach (var pub in publicServers)
+                {
+                    string key = $"{pub.Host}:{pub.GamePort}";
+                    var missing = MasterServerClient.ComputeMissingModules(pub.ActiveModules, pub.EnableWarSails, localModules);
+                    results[key] = new DiscoveredLobbyServer
+                    {
+                        ServerName = pub.ServerName,
+                        Host = pub.Host,
+                        Port = pub.GamePort,
+                        FastDlPort = pub.FastDlPort > 0 ? pub.FastDlPort : pub.GamePort + 1,
+                        CurrentPlayers = pub.CurrentPlayers,
+                        MaxPlayers = pub.MaxPlayers,
+                        HasPassword = pub.HasPassword,
+                        ModVersion = pub.ModVersion,
+                        EnableWarSails = pub.EnableWarSails,
+                        ActiveModules = pub.ActiveModules ?? new List<string>(),
+                        MissingModuleCount = missing.Count,
+                        MissingModulesSummary = string.Join(", ", missing),
+                        IsFavorite = favoriteKeys.Contains(key),
+                        SourceTag = "Global"
+                    };
+                }
+            }
+            catch { }
+
+            // 1. Collect candidate endpoints (Localhost, Configured IP, Saved/Favorite Bookmarks, and Steam Friends Rich Presence)
             var candidateHosts = new List<(string host, int port, string source)>
             {
                 ("127.0.0.1", targetPort, Loc.T("Yerel", "Local")),
@@ -629,6 +893,14 @@ namespace CalradiaConnected.Mod.UI
             if (!string.IsNullOrWhiteSpace(targetIp) && targetIp != "127.0.0.1" && !targetIp.Equals("localhost", StringComparison.OrdinalIgnoreCase))
             {
                 candidateHosts.Add((targetIp, targetPort, Loc.T("Kaydedilen IP", "Saved IP")));
+            }
+
+            foreach (var bm in bookmarks)
+            {
+                if (!string.IsNullOrWhiteSpace(bm.Host) && bm.GamePort > 0)
+                {
+                    candidateHosts.Add((bm.Host, bm.GamePort, bm.IsFavorite ? Loc.T("Favori", "Favorite") : Loc.T("Son Sunucu", "Recent")));
+                }
             }
 
             // Probe Steam Friends playing Bannerlord (AppId 261550) via Steamworks.NET reflection if loaded
@@ -641,7 +913,7 @@ namespace CalradiaConnected.Mod.UI
             }
             catch { }
 
-            // 2. UDP Unconnected Broadcast & Direct Probe (LiteNetLib CC_LOBBY_QUERY wire format)
+            // 2. UDP Unconnected Broadcast & Direct Probe (LiteNetLib CC_LOBBY_QUERY wire format) with RTT Ping measurement
             try
             {
                 using (var udp = new UdpClient(0))
@@ -651,11 +923,11 @@ namespace CalradiaConnected.Mod.UI
                     writer.Put("CC_LOBBY_QUERY");
                     byte[] rawQuery = writer.CopyData();
 
-                    // LiteNetLib UnconnectedMessage header byte is 0x0A (PacketProperty.UnconnectedMessage = 10)
                     byte[] lnlPacket = new byte[rawQuery.Length + 1];
                     lnlPacket[0] = 10;
                     Buffer.BlockCopy(rawQuery, 0, lnlPacket, 1, rawQuery.Length);
 
+                    var sw = Stopwatch.StartNew();
                     var broadcastPorts = new[] { targetPort, 4200, 4202 }.Distinct();
                     foreach (int p in broadcastPorts)
                     {
@@ -671,12 +943,21 @@ namespace CalradiaConnected.Mod.UI
                         }
                     }
 
-                    var waitStop = DateTime.UtcNow.AddMilliseconds(450);
+                    foreach (var pub in results.Values.ToList())
+                    {
+                        if (IPAddress.TryParse(pub.Host, out var ip))
+                        {
+                            try { await udp.SendAsync(lnlPacket, lnlPacket.Length, new IPEndPoint(ip, pub.Port)); } catch { }
+                        }
+                    }
+
+                    var waitStop = DateTime.UtcNow.AddMilliseconds(500);
                     while (DateTime.UtcNow < waitStop)
                     {
                         if (udp.Available > 0)
                         {
                             var res = await udp.ReceiveAsync();
+                            int rttMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
                             if (res.Buffer != null && res.Buffer.Length > 5)
                             {
                                 var reader = new NetDataReader(res.Buffer, 1, res.Buffer.Length - 1);
@@ -688,31 +969,51 @@ namespace CalradiaConnected.Mod.UI
                                     int curP = reader.GetInt();
                                     int maxP = reader.GetInt();
                                     bool hasPass = reader.GetBool();
+                                    string modVer = reader.AvailableBytes > 0 ? reader.GetString() : "1.2.3";
+                                    string modsCsv = reader.AvailableBytes > 0 ? reader.GetString() : string.Empty;
+                                    int fdlPort = reader.AvailableBytes >= 4 ? reader.GetInt() : sPort + 1;
+
+                                    var modList = modsCsv.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                                        .Select(m => m.Trim()).ToList();
+                                    bool hasWarSails = modList.Any(m => string.Equals(m, "NavalDLC", StringComparison.OrdinalIgnoreCase));
+                                    var missing = MasterServerClient.ComputeMissingModules(modList, hasWarSails, localModules);
+
                                     string hostStr = res.RemoteEndPoint.Address.ToString();
                                     string key = $"{hostStr}:{sPort}";
+                                    bool wasGlobal = results.TryGetValue(key, out var existing) && existing.SourceTag == "Global";
                                     results[key] = new DiscoveredLobbyServer
                                     {
                                         ServerName = sName,
                                         Host = hostStr,
                                         Port = sPort,
+                                        FastDlPort = fdlPort,
                                         CurrentPlayers = curP,
                                         MaxPlayers = maxP,
                                         HasPassword = hasPass,
-                                        SourceTag = hostStr == "127.0.0.1" ? Loc.T("Bu Bilgisayar", "This PC") : Loc.T("LAN / Ağ", "LAN / Network")
+                                        PingMs = rttMs,
+                                        ModVersion = modVer,
+                                        EnableWarSails = hasWarSails,
+                                        ActiveModules = modList,
+                                        MissingModuleCount = missing.Count,
+                                        MissingModulesSummary = string.Join(", ", missing),
+                                        IsFavorite = favoriteKeys.Contains(key),
+                                        SourceTag = wasGlobal
+                                            ? "Global"
+                                            : (hostStr == "127.0.0.1" ? Loc.T("Bu Bilgisayar", "This PC") : Loc.T("LAN / Ağ", "LAN / Network"))
                                     };
                                 }
                             }
                         }
                         else
                         {
-                            await Task.Delay(30);
+                            await Task.Delay(25);
                         }
                     }
                 }
             }
             catch { }
 
-            // 3. HTTP FastDL / Lobby Info Probe (Port + 1, e.g., 4201)
+            // 3. HTTP FastDL / Lobby Info Probe (Port + 1, e.g., 4201) for remaining candidates & bookmarks
             foreach (var (host, port, sourceTag) in candidateHosts.Distinct())
             {
                 string key = $"{host}:{port}";
@@ -723,13 +1024,15 @@ namespace CalradiaConnected.Mod.UI
                 {
                     try
                     {
+                        var sw = Stopwatch.StartNew();
                         var req = WebRequest.CreateHttp(path);
-                        req.Timeout = 450;
+                        req.Timeout = 500;
                         req.Method = "GET";
                         using (var resp = (HttpWebResponse)await req.GetResponseAsync())
                         using (var sr = new StreamReader(resp.GetResponseStream()))
                         {
                             string json = await sr.ReadToEndAsync();
+                            int pingMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
                             var obj = JObject.Parse(json);
                             if (obj["status"] != null)
                             {
@@ -738,15 +1041,29 @@ namespace CalradiaConnected.Mod.UI
                                 int curP = obj["currentPlayers"]?.Value<int>() ?? 0;
                                 int maxP = obj["maxPlayers"]?.Value<int>() ?? 16;
                                 bool hasPass = obj["hasPassword"]?.Value<bool>() ?? false;
+                                bool hasWarSails = obj["enableWarSails"]?.Value<bool>() ?? false;
+                                var modList = obj["activeModules"] is JArray arr
+                                    ? arr.Select(t => t?.ToString()?.Trim() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList()
+                                    : new List<string>();
+                                var missing = MasterServerClient.ComputeMissingModules(modList, hasWarSails, localModules);
+                                string resolvedKey = $"{host}:{gPort}";
 
-                                results[$"{host}:{gPort}"] = new DiscoveredLobbyServer
+                                results[resolvedKey] = new DiscoveredLobbyServer
                                 {
                                     ServerName = sName,
                                     Host = host,
                                     Port = gPort,
+                                    FastDlPort = fastDlPort,
                                     CurrentPlayers = curP,
                                     MaxPlayers = maxP,
                                     HasPassword = hasPass,
+                                    PingMs = pingMs,
+                                    ModVersion = obj["modVersion"]?.ToString() ?? "1.2.3",
+                                    EnableWarSails = hasWarSails,
+                                    ActiveModules = modList,
+                                    MissingModuleCount = missing.Count,
+                                    MissingModulesSummary = string.Join(", ", missing),
+                                    IsFavorite = favoriteKeys.Contains(resolvedKey),
                                     SourceTag = sourceTag
                                 };
                                 break;
@@ -757,7 +1074,12 @@ namespace CalradiaConnected.Mod.UI
                 }
             }
 
-            return results.Values.ToList();
+            // Sort: Favorites first, then active players descending, then lowest Ping
+            return results.Values
+                .OrderByDescending(s => s.IsFavorite)
+                .ThenByDescending(s => s.CurrentPlayers)
+                .ThenBy(s => s.PingMs < 0 ? 9999 : s.PingMs)
+                .ToList();
         }
 
         private static List<(string host, int port)> ProbeSteamFriendServers()

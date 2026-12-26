@@ -244,7 +244,22 @@ namespace CoopServerManager.Localization
             ["ColModVersion"] = new[] { "Sürüm", "Version", "Wersja", "Version", "Версия", "Version", "Versione", "版本" },
             ["ColModSize"] = new[] { "Boyut", "Size", "Rozmiar", "Größe", "Размер", "Taille", "Dimensione", "大小" },
             ["DownloadModsBtn"] = new[] { "Eksik Modları İndir ve Kur", "Download & Install Missing Mods", "Pobierz brakujące mody", "Fehlende Mods installieren", "Скачать недостающие моды", "Télécharger les mods manquants", "Scarica mod mancanti", "下载并安装缺失模组" },
-            ["LaunchJoinBtn"] = new[] { "Oyunu Başlat ve Bağlan", "Launch Game & Connect", "Uruchom grę i połącz", "Spiel starten & verbinden", "Запустить игру и войти", "Lancer le jeu et se connecter", "Avvia gioco e connetti", "启动游戏并连接" }
+            ["LaunchJoinBtn"] = new[] { "Oyunu Başlat ve Bağlan", "Launch Game & Connect", "Uruchom grę i połącz", "Spiel starten & verbinden", "Запустить игру и войти", "Lancer le jeu et se connecter", "Avvia gioco e connetti", "启动游戏并连接" },
+
+            // v1.2.3 Global Master Server Browser & 1-Click Mod Profile Sync
+            ["MasterServerUrlLabel"] = new[] { "Master Server URL (Genel Sunucu Listesi - Opsiyonel):", "Master Server URL (Global Server Browser - Optional):", "URL serwera głównego (opcjonalnie):", "Master-Server-URL (Globaler Browser - Optional):", "URL мастер-сервера (глобальный список):", "URL du serveur maître (optionnel) :", "URL Master Server (opzionale):", "主服务器 URL（全局服务器浏览器 - 可选）：" },
+            ["MasterServerUrlHint"] = new[] { "Boş bırakılabilir. Ücretsiz Cloudflare Worker (tools/master-server-worker) URL'si girildiğinde sunucunuz tüm oyuncuların tarayıcısında görünür.", "Optional. Paste your free Cloudflare Worker URL (tools/master-server-worker) to list this server globally.", "Opcjonalne. Wklej URL Cloudflare Worker (tools/master-server-worker), aby wyświetlić serwer globalnie.", "Optional. Füge deine kostenlose Cloudflare-Worker-URL ein, um den Server global anzuzeigen.", "Необязательно. Укажите URL Cloudflare Worker для отображения сервера в глобальном списке.", "Optionnel. Collez votre URL Cloudflare Worker pour lister ce serveur globalement.", "Opzionale. Inserisci l'URL Cloudflare Worker per elencare il server globalmente.", "可选。填写免费 Cloudflare Worker URL 即可在全局服务器列表中展示您的服务器。" },
+            ["ServerBrowserTitle"] = new[] { "CANLI SUNUCU TARAYICISI (GLOBAL • LAN • RADMIN • FAVORİLER)", "LIVE SERVER BROWSER (GLOBAL • LAN • RADMIN • FAVORITES)", "PRZEGLĄDARKA SERWERÓW (GLOBAL • LAN • ULUBIONE)", "LIVE-SERVER-BROWSER (GLOBAL • LAN • FAVORITEN)", "БРАУЗЕР СЕРВЕРОВ (ГЛОБАЛЬНЫЙ • LAN • ИЗБРАННОЕ)", "NAVIGATEUR DE SERVEURS (GLOBAL • LAN • FAVORIS)", "BROWSER SERVER (GLOBAL • LAN • PREFERITI)", "实时服务器浏览器（全球 • 局域网 • 收藏）" },
+            ["ScanServersBtn"] = new[] { "Sunucuları Tara", "Scan Servers", "Skanuj serwery", "Server scannen", "Сканировать", "Scanner", "Cerca server", "扫描服务器" },
+            ["ColSrvLock"] = new[] { "Kilit", "Lock", "Zamek", "Schloss", "Замок", "Verrou", "Blocco", "锁" },
+            ["ColSrvName"] = new[] { "Sunucu Adı", "Server Name", "Nazwa serwera", "Servername", "Сервер", "Nom du serveur", "Nome server", "服务器名称" },
+            ["ColSrvAddress"] = new[] { "Adres", "Address", "Adres", "Adresse", "Адрес", "Adresse", "Indirizzo", "地址" },
+            ["ColSrvPlayers"] = new[] { "Oyuncu", "Players", "Gracze", "Spieler", "Игроки", "Joueurs", "Giocatori", "玩家" },
+            ["ColSrvPing"] = new[] { "Ping", "Ping", "Ping", "Ping", "Пинг", "Ping", "Ping", "延迟" },
+            ["ColSrvMods"] = new[] { "Modlar", "Mods", "Mody", "Mods", "Моды", "Mods", "Mod", "模组" },
+            ["ColSrvSource"] = new[] { "Kaynak", "Source", "Źródło", "Quelle", "Источник", "Source", "Fonte", "来源" },
+            ["SyncLoadOrderBtn"] = new[] { "Mod Sırasını Eşitle (LauncherData)", "Sync Load Order (LauncherData)", "Synchronizuj kolejność modów", "Ladereihenfolge synchronisieren", "Синхр. порядок модов", "Synchroniser l'ordre des mods", "Sincronizza ordine mod", "同步模组加载顺序" },
+            ["RestoreLauncherBtn"] = new[] { "Singleplayer Mod Sıramı Geri Yükle", "Restore Singleplayer Load Order", "Przywróć kolejność SP", "Singleplayer-Reihenfolge wiederherstellen", "Восстановить порядок SP", "Restaurer l'ordre Solo", "Ripristina ordine Singleplayer", "恢复单人模组顺序" }
         };
 
         private static int GetLangIndex(string code) => code.ToUpperInvariant() switch

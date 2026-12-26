@@ -7,11 +7,23 @@ namespace CoopServerManager.Models
         [JsonPropertyName("serverName")]
         public string ServerName { get; set; } = "Bannerlord Coop Server";
 
+        [JsonPropertyName("modVersion")]
+        public string ModVersion { get; set; } = "1.2.3";
+
         [JsonPropertyName("gameVersion")]
-        public string GameVersion { get; set; } = "v1.4.8";
+        public string GameVersion { get; set; } = "v1.5.7";
+
+        [JsonPropertyName("gamePort")]
+        public int GamePort { get; set; } = 4200;
+
+        [JsonPropertyName("hasPassword")]
+        public bool HasPassword { get; set; }
 
         [JsonPropertyName("timestamp")]
         public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+
+        [JsonPropertyName("requiredLoadOrder")]
+        public List<string> RequiredLoadOrder { get; set; } = new();
 
         [JsonPropertyName("modules")]
         public List<FastDlModuleEntry> Modules { get; set; } = new();

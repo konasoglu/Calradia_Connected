@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using CalradiaConnected.Common.Discovery;
 using CoopServerManager.Models;
 using Common.Users;
 
@@ -28,8 +29,11 @@ namespace CoopServerManager.Services
         public int MaxPlayers { get; set; } = 16;
         public bool HasServerPassword { get; set; }
         public string ServerVisibility { get; set; } = "Public";
+        public string MasterServerUrl { get; set; } = string.Empty;
         public Func<int>? GetCurrentPlayerCount { get; set; }
         public string? ActiveSavePath { get; set; }
+        private readonly string masterServerId = Guid.NewGuid().ToString("N");
+        private Task? heartbeatTask;
 
         public event Action<string>? OnLog;
 
@@ -50,6 +54,47 @@ namespace CoopServerManager.Services
 
             OnLog?.Invoke($"[FastDL & Auth] HTTP Sunucusu 0.0.0.0:{port} adresinde başlatıldı (Yerel / LAN / Radmin VPN erişilebilir).");
             listenTask = Task.Run(() => ProcessRequestsAsync(cts.Token));
+            heartbeatTask = Task.Run(() => MasterHeartbeatLoopAsync(cts.Token));
+        }
+
+        private async Task MasterHeartbeatLoopAsync(CancellationToken token)
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    string resolvedUrl = MasterServerClient.ResolveMasterServerUrl(MasterServerUrl);
+                    if (!string.IsNullOrEmpty(resolvedUrl) &&
+                        string.Equals(ServerVisibility, "Public", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var dto = new MasterServerHeartbeatDto
+                        {
+                            ServerId = masterServerId,
+                            ServerName = currentManifest?.ServerName ?? "Calradia Connected",
+                            Host = string.Empty, // Cloudflare Worker auto-resolves public IP via CF-Connecting-IP
+                            GamePort = GamePort,
+                            FastDlPort = Port,
+                            CurrentPlayers = GetCurrentPlayerCount?.Invoke() ?? 0,
+                            MaxPlayers = MaxPlayers,
+                            HasPassword = HasServerPassword,
+                            ModVersion = currentManifest?.ModVersion ?? "1.2.3",
+                            EnableWarSails = currentManifest?.EnableWarSails ?? false,
+                            ActiveModules = currentManifest?.RequiredLoadOrder?.ToList()
+                                            ?? currentManifest?.Modules?.Select(m => m.Id).ToList()
+                                            ?? new List<string>()
+                        };
+
+                        bool sent = await MasterServerClient.SendHeartbeatAsync(resolvedUrl, dto);
+                        if (sent)
+                        {
+                            OnLog?.Invoke($"[Master Server] Genel Sunucu Tarayıcısı güncellendi ({dto.ServerName} | {dto.CurrentPlayers}/{dto.MaxPlayers}).");
+                        }
+                    }
+                }
+                catch { }
+
+                try { await Task.Delay(TimeSpan.FromSeconds(35), token); } catch { break; }
+            }
         }
 
         public void UpdateManifest(FastDlManifest manifest)
@@ -62,6 +107,11 @@ namespace CoopServerManager.Services
             try
             {
                 cts?.Cancel();
+                string resolvedUrl = MasterServerClient.ResolveMasterServerUrl(MasterServerUrl);
+                if (!string.IsNullOrEmpty(resolvedUrl))
+                {
+                    _ = Task.Run(() => MasterServerClient.RemoveHeartbeatAsync(resolvedUrl, masterServerId, GamePort));
+                }
                 if (listener != null)
                 {
                     listener.Stop();
@@ -131,7 +181,8 @@ namespace CoopServerManager.Services
                         return;
                     }
 
-                    if (rawPath.Equals("manifest", StringComparison.OrdinalIgnoreCase))
+                    if (rawPath.Equals("manifest", StringComparison.OrdinalIgnoreCase) ||
+                        rawPath.Equals("api/mods", StringComparison.OrdinalIgnoreCase))
                     {
                         OnLog?.Invoke($"[FastDL] {clientIp} -> Manifest talep etti.");
                         var json = JsonSerializer.Serialize(currentManifest, new JsonSerializerOptions { WriteIndented = true });
@@ -236,12 +287,15 @@ namespace CoopServerManager.Services
                             status = "Online",
                             service = "Calradia Connected FastDL & Lobby API",
                             serverName = currentManifest?.ServerName ?? "Calradia Connected Sunucusu",
+                            modVersion = currentManifest?.ModVersion ?? "1.2.3",
                             gamePort = GamePort,
                             fastDlPort = Port,
                             currentPlayers = GetCurrentPlayerCount?.Invoke() ?? 0,
                             maxPlayers = MaxPlayers,
                             hasPassword = HasServerPassword,
                             visibility = ServerVisibility,
+                            enableWarSails = currentManifest?.EnableWarSails ?? false,
+                            activeModules = currentManifest?.RequiredLoadOrder ?? new List<string>(),
                             modulesCount = currentManifest?.Modules.Count ?? 0,
                             port = Port,
                             usersCount = UserDatabase.Instance.GetAllUsers().Count

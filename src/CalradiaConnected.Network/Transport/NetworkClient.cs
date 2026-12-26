@@ -19,7 +19,7 @@ namespace CalradiaConnected.Network.Transport
         public bool IsConnected => _serverPeer != null && _serverPeer.ConnectionState == ConnectionState.Connected;
         public int LocalPeerId { get; private set; }
         public int Ping => _serverPeer?.Ping ?? 0;
-        public string ClientModVersion { get; set; } = "1.2.2";
+        public string ClientModVersion { get; set; } = "1.2.3";
         public string LocalActiveModulesCsv { get; set; } = string.Empty;
         public PacketRouter Router { get; } = new PacketRouter();
 

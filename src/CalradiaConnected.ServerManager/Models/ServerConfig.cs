@@ -21,6 +21,7 @@ namespace CoopServerManager.Models
         // Lobi & Güvenlik
         public string ServerPassword { get; set; } = string.Empty;
         public string ServerVisibility { get; set; } = "Public"; // Public, LAN, None
+        public string MasterServerUrl { get; set; } = string.Empty;
         public int MaxPlayers { get; set; } = 16;
 
         // Donanım, RAM, VRAM & İşlemci (CPU) Tahsisi

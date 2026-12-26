@@ -2238,8 +2238,92 @@ namespace CalradiaConnected.Verification
             }
 
             bool arenaOverhaulPass = arenaControllerOk && arenaServiceAndMenusOk && arenaLoc8LangOk;
-            Console.WriteLine($"[39/39] Multiplayer Arena Overhaul: 1v1 Best-of-3 Duel & Continuous Respawn FFA Arena (Controller={arenaControllerOk}, ServiceMenus={arenaServiceAndMenusOk}, Loc8Lang={arenaLoc8LangOk}) -> {(arenaOverhaulPass ? "PASS" : "FAIL")}");
+            Console.WriteLine($"[39/40] Multiplayer Arena Overhaul: 1v1 Best-of-3 Duel & Continuous Respawn FFA Arena (Controller={arenaControllerOk}, ServiceMenus={arenaServiceAndMenusOk}, Loc8Lang={arenaLoc8LangOk}) -> {(arenaOverhaulPass ? "PASS" : "FAIL")}");
             if (!arenaOverhaulPass) failures++;
+
+            // 40. v1.2.3 Hybrid Global Master Server Browser & 1-Click Mod Profile Sync
+            bool masterClientAndWorkerOk = false;
+            bool inGameBrowserAndSyncOk = false;
+            bool serverManagerSyncAndBrowserOk = false;
+            bool v123Loc8LangOk = false;
+            {
+                var cmnAsm40 = Assembly.LoadFrom(Path.Combine(_probeDirs[0], "CalradiaConnected.Common.dll"));
+                var mscType = cmnAsm40.GetType("CalradiaConnected.Common.Discovery.MasterServerClient")!;
+                var isBaseMethod = mscType.GetMethod("IsBaseOrOptionalClientModule", BindingFlags.Public | BindingFlags.Static)!;
+                var computeMissingMethod = mscType.GetMethod("ComputeMissingModules", BindingFlags.Public | BindingFlags.Static)!;
+                var resolveUrlMethod = mscType.GetMethod("ResolveMasterServerUrl", BindingFlags.Public | BindingFlags.Static)!;
+
+                bool baseCheck = (bool)isBaseMethod.Invoke(null, new object[] { "Native" })!
+                    && !(bool)isBaseMethod.Invoke(null, new object[] { "CalradiaDynasties" })!;
+                var missingMods = (System.Collections.Generic.List<string>)computeMissingMethod.Invoke(null, new object[]
+                {
+                    new[] { "Native", "SandBox", "CalradiaDynasties", "CalradiaConnected" },
+                    true,
+                    new[] { "Native", "SandBox", "CalradiaConnected" }
+                })!;
+                bool missingCheck = missingMods.Contains("NavalDLC") && missingMods.Contains("CalradiaDynasties") && missingMods.Count == 2;
+                string resolvedUrl = (string)resolveUrlMethod.Invoke(null, new object[] { "https://calradia-master.example.workers.dev/" })!;
+                bool urlTrimOk = resolvedUrl == "https://calradia-master.example.workers.dev";
+
+                string workerJsPath = Path.Combine(repoRootDir, "tools", "master-server-worker", "worker.js");
+                string wranglerTomlPath = Path.Combine(repoRootDir, "tools", "master-server-worker", "wrangler.toml");
+                bool workerFilesOk = File.Exists(workerJsPath)
+                    && File.Exists(wranglerTomlPath)
+                    && File.ReadAllText(workerJsPath).Contains("/api/servers/heartbeat")
+                    && File.ReadAllText(workerJsPath).Contains("CF-Connecting-IP");
+
+                masterClientAndWorkerOk = baseCheck && missingCheck && urlTrimOk && workerFilesOk;
+
+                var syncSvcType = modAsm.GetType("CalradiaConnected.Mod.Services.InGameModProfileSyncService");
+                var loginVmType = modAsm.GetType("CalradiaConnected.Mod.UI.CalradiaConnectedLoginVM");
+                string loginXmlSrc = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.Mod", "GUI", "Prefabs", "CalradiaConnectedLogin.xml"));
+
+                inGameBrowserAndSyncOk = syncSvcType != null
+                    && syncSvcType.GetMethod("FetchAndAssessServerModsAsync", BindingFlags.Public | BindingFlags.Static) != null
+                    && syncSvcType.GetMethod("SyncProfileAndApplyLoadOrderAsync", BindingFlags.Public | BindingFlags.Static) != null
+                    && syncSvcType.GetMethod("TryApplyLauncherLoadOrder", BindingFlags.Public | BindingFlags.Static) != null
+                    && loginVmType != null
+                    && loginVmType.GetMethod("ExecuteCycleLobbyFilter", BindingFlags.Public | BindingFlags.Instance) != null
+                    && loginVmType.GetMethod("ExecuteToggleFavoriteCurrent", BindingFlags.Public | BindingFlags.Instance) != null
+                    && loginVmType.GetMethod("ExecuteSyncModsForCurrent", BindingFlags.Public | BindingFlags.Instance) != null
+                    && loginVmType.GetProperty("HasLobbySlot4", BindingFlags.Public | BindingFlags.Instance) != null
+                    && loginXmlSrc.Contains("ExecuteSyncModsForCurrent")
+                    && loginXmlSrc.Contains("ExecuteCycleLobbyFilter")
+                    && loginXmlSrc.Contains("HasLobbySlot4");
+
+                string clientSyncSrc40 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.ServerManager", "Services", "ClientSyncService.cs"));
+                string fastDlSrc40 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.ServerManager", "Services", "FastDlServerService.cs"));
+                string mainVmSrc40 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.ServerManager", "ViewModels", "MainViewModel.cs"));
+                string mainXamlSrc40 = File.ReadAllText(Path.Combine(repoRootDir, "src", "CalradiaConnected.ServerManager", "MainWindow.xaml"));
+
+                serverManagerSyncAndBrowserOk = clientSyncSrc40.Contains("ScanLiveServersAsync")
+                    && clientSyncSrc40.Contains("ApplyServerLoadOrderToLauncherData")
+                    && clientSyncSrc40.Contains("RestoreSingleplayerLauncherDataBackup")
+                    && clientSyncSrc40.Contains("ComputeFileSha256")
+                    && fastDlSrc40.Contains("MasterHeartbeatLoopAsync")
+                    && mainVmSrc40.Contains("ScanBrowserServersCommand")
+                    && mainVmSrc40.Contains("ApplySyncedProfileCommand")
+                    && mainVmSrc40.Contains("RestoreLauncherBackupCommand")
+                    && mainXamlSrc40.Contains("DiscoveredBrowserServers")
+                    && mainXamlSrc40.Contains("MasterServerUrl");
+
+                var locType40 = cmnAsm40.GetType("CalradiaConnected.Common.Localization.Loc")!;
+                var setLang40 = locType40.GetMethod("SetLanguage", BindingFlags.Public | BindingFlags.Static)!;
+                var locT40 = locType40.GetMethod("T", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string), typeof(string) }, null)!;
+                var distinctBrowserLabels = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                foreach (var lang in new[] { "TR", "EN", "PL", "DE", "RU", "FR", "IT", "ZH" })
+                {
+                    setLang40.Invoke(null, new object[] { lang });
+                    string lbl = (string)locT40.Invoke(null, new object[] { "Sunucu Tarayıcısı", "Server Browser" })!;
+                    if (!string.IsNullOrWhiteSpace(lbl)) distinctBrowserLabels.Add(lbl);
+                }
+                setLang40.Invoke(null, new object[] { "TR" });
+                v123Loc8LangOk = distinctBrowserLabels.Count == 8;
+            }
+
+            bool v123EcosystemPass = masterClientAndWorkerOk && inGameBrowserAndSyncOk && serverManagerSyncAndBrowserOk && v123Loc8LangOk;
+            Console.WriteLine($"[40/40] v1.2.3 Hybrid Global Server Browser & 1-Click Mod Profile Sync (MasterWorker={masterClientAndWorkerOk}, InGameBrowserSync={inGameBrowserAndSyncOk}, ServerMgrBrowserSync={serverManagerSyncAndBrowserOk}, Loc8Lang={v123Loc8LangOk}) -> {(v123EcosystemPass ? "PASS" : "FAIL")}");
+            if (!v123EcosystemPass) failures++;
 
             return failures;
         }

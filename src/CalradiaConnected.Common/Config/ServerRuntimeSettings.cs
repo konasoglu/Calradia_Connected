@@ -32,6 +32,7 @@ namespace CalradiaConnected.Common.Config
         public string ServerName { get; set; } = "Calradia Connected";
         public string ServerPassword { get; set; } = string.Empty;
         public string ServerVisibility { get; set; } = "Public"; // Public, LAN, None
+        public string MasterServerUrl { get; set; } = string.Empty;
         public int MaxPlayers { get; set; } = 16;
         public int ServerTickRateHz { get; set; } = 60;
         public int DisconnectTimeoutSec { get; set; } = 60;
@@ -123,6 +124,7 @@ namespace CalradiaConnected.Common.Config
                         ServerName = ReadString(lobby["serverName"], ServerName);
                         ServerPassword = ReadString(lobby["serverPassword"], ServerPassword);
                         ServerVisibility = ReadString(lobby["serverVisibility"], ServerVisibility);
+                        MasterServerUrl = ReadString(lobby["masterServerUrl"], MasterServerUrl);
                         MaxPlayers = Math.Max(2, ReadInt(lobby["maxPlayers"], MaxPlayers));
                         ServerTickRateHz = Clamp(ReadInt(lobby["serverTickRateHz"], ServerTickRateHz), 20, 120);
                         DisconnectTimeoutSec = Clamp(ReadInt(lobby["disconnectTimeoutSec"], DisconnectTimeoutSec), 15, 300);

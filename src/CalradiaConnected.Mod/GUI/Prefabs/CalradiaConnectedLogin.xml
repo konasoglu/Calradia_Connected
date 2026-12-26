@@ -124,12 +124,28 @@
                       </Children>
                     </ListPanel>
 
-                    <!-- Row 4: Remember Me Toggle -->
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="340" SuggestedHeight="44" MarginBottom="8" HorizontalAlignment="Center" Brush="ButtonBrush2" Command.Click="ExecuteToggleRememberMe">
+                    <!-- Row 4: Remember Me, Favorite Bookmark & 1-Click Mod Sync -->
+                    <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="44" MarginBottom="8" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight" DoNotAcceptEvents="true">
                       <Children>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="17" Text="@RememberMeButtonText" DoNotAcceptEvents="true" />
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="210" SuggestedHeight="42" MarginRight="6" Brush="ButtonBrush2" Command.Click="ExecuteToggleRememberMe">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@RememberMeButtonText" DoNotAcceptEvents="true" />
+                          </Children>
+                        </ButtonWidget>
+
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="175" SuggestedHeight="42" MarginRight="6" Brush="ButtonBrush2" Command.Click="ExecuteToggleFavoriteCurrent">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@FavoriteButtonText" DoNotAcceptEvents="true" />
+                          </Children>
+                        </ButtonWidget>
+
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="180" SuggestedHeight="42" Brush="ButtonBrush2" Command.Click="ExecuteSyncModsForCurrent">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@SyncModsButtonText" DoNotAcceptEvents="true" />
+                          </Children>
+                        </ButtonWidget>
                       </Children>
-                    </ButtonWidget>
+                    </ListPanel>
 
                     <!-- Row 5: Status / Password Validation Message -->
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="42" MarginBottom="8" HorizontalAlignment="Center" Brush="Popup.Description.Text" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Text="@StatusText" DoNotAcceptEvents="true" />
@@ -155,49 +171,80 @@
                 </ListPanel>
 
                 <!-- ========================================================== -->
-                <!-- VIEW B: LOBİ (AĞ VE STEAM OYUNLARI TARAYICISI)             -->
+                <!-- VIEW B: GENEL SUNUCU TARAYICISI (GLOBAL / LAN / STEAM)     -->
                 <!-- ========================================================== -->
                 <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" IsVisible="@IsLobbyVisible" DoNotAcceptEvents="true">
                   <Children>
-                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="32" MarginBottom="10" HorizontalAlignment="Center" Brush="Popup.Description.Text" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Text="@LobbyStatusText" DoNotAcceptEvents="true" />
+                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="28" MarginBottom="6" HorizontalAlignment="Center" Brush="Popup.Description.Text" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Text="@LobbyStatusText" DoNotAcceptEvents="true" />
 
-                    <!-- Discovered Server Slots -->
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="576" SuggestedHeight="56" MarginBottom="8" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot0" IsVisible="@HasLobbySlot0">
+                    <!-- Filter & Pagination Toolbar -->
+                    <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" MarginBottom="8" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight" DoNotAcceptEvents="true">
                       <Children>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="14" MarginRight="14" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="17" Text="@LobbySlot0Text" DoNotAcceptEvents="true" />
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="230" SuggestedHeight="38" MarginRight="10" Brush="ButtonBrush2" Command.Click="ExecuteCycleLobbyFilter">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@LobbyFilterButtonText" DoNotAcceptEvents="true" />
+                          </Children>
+                        </ButtonWidget>
+
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="70" SuggestedHeight="38" MarginRight="6" Brush="ButtonBrush2" Command.Click="ExecuteLobbyPrevPage" IsVisible="@HasMultipleLobbyPages">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="16" Text="◀" DoNotAcceptEvents="true" />
+                          </Children>
+                        </ButtonWidget>
+
+                        <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="120" SuggestedHeight="38" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="Popup.Description.Text" Brush.FontSize="15" Brush.TextHorizontalAlignment="Center" Text="@LobbyPageText" IsVisible="@HasMultipleLobbyPages" DoNotAcceptEvents="true" />
+
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="70" SuggestedHeight="38" MarginLeft="6" Brush="ButtonBrush2" Command.Click="ExecuteLobbyNextPage" IsVisible="@HasMultipleLobbyPages">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="16" Text="▶" DoNotAcceptEvents="true" />
+                          </Children>
+                        </ButtonWidget>
+                      </Children>
+                    </ListPanel>
+
+                    <!-- Discovered Server Slots (5 per page) -->
+                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="584" SuggestedHeight="48" MarginBottom="6" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot0" IsVisible="@HasLobbySlot0">
+                      <Children>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="12" MarginRight="12" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@LobbySlot0Text" DoNotAcceptEvents="true" />
                       </Children>
                     </ButtonWidget>
 
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="576" SuggestedHeight="56" MarginBottom="8" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot1" IsVisible="@HasLobbySlot1">
+                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="584" SuggestedHeight="48" MarginBottom="6" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot1" IsVisible="@HasLobbySlot1">
                       <Children>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="14" MarginRight="14" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="17" Text="@LobbySlot1Text" DoNotAcceptEvents="true" />
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="12" MarginRight="12" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@LobbySlot1Text" DoNotAcceptEvents="true" />
                       </Children>
                     </ButtonWidget>
 
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="576" SuggestedHeight="56" MarginBottom="8" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot2" IsVisible="@HasLobbySlot2">
+                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="584" SuggestedHeight="48" MarginBottom="6" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot2" IsVisible="@HasLobbySlot2">
                       <Children>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="14" MarginRight="14" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="17" Text="@LobbySlot2Text" DoNotAcceptEvents="true" />
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="12" MarginRight="12" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@LobbySlot2Text" DoNotAcceptEvents="true" />
                       </Children>
                     </ButtonWidget>
 
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="576" SuggestedHeight="56" MarginBottom="14" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot3" IsVisible="@HasLobbySlot3">
+                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="584" SuggestedHeight="48" MarginBottom="6" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot3" IsVisible="@HasLobbySlot3">
                       <Children>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="14" MarginRight="14" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="17" Text="@LobbySlot3Text" DoNotAcceptEvents="true" />
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="12" MarginRight="12" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@LobbySlot3Text" DoNotAcceptEvents="true" />
+                      </Children>
+                    </ButtonWidget>
+
+                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="584" SuggestedHeight="48" MarginBottom="10" HorizontalAlignment="Center" Brush="ButtonBrush1" Command.Click="ExecuteSelectLobbySlot4" IsVisible="@HasLobbySlot4">
+                      <Children>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="12" MarginRight="12" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="15" Text="@LobbySlot4Text" DoNotAcceptEvents="true" />
                       </Children>
                     </ButtonWidget>
 
                     <!-- Lobby Action Buttons -->
-                    <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="60" MarginTop="16" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight" DoNotAcceptEvents="true">
+                    <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="56" MarginTop="8" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight" DoNotAcceptEvents="true">
                       <Children>
-                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="270" SuggestedHeight="54" MarginRight="12" Brush="ButtonBrush2" Command.Click="ExecuteRefreshLobby">
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="270" SuggestedHeight="50" MarginRight="12" Brush="ButtonBrush2" Command.Click="ExecuteRefreshLobby">
                           <Children>
-                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="18" Text="@RefreshLobbyButtonText" DoNotAcceptEvents="true" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="OverlayPopup.ButtonText" Brush.FontSize="17" Text="@RefreshLobbyButtonText" DoNotAcceptEvents="true" />
                           </Children>
                         </ButtonWidget>
 
-                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="245" SuggestedHeight="54" MarginLeft="12" Brush="Popup.Cancel.Button" Command.Click="ExecuteShowDirectConnect">
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="245" SuggestedHeight="50" MarginLeft="12" Brush="Popup.Cancel.Button" Command.Click="ExecuteShowDirectConnect">
                           <Children>
-                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="Popup.Button.Text" Brush.FontSize="18" Text="@BackToLoginButtonText" DoNotAcceptEvents="true" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Brush="Popup.Button.Text" Brush.FontSize="17" Text="@BackToLoginButtonText" DoNotAcceptEvents="true" />
                           </Children>
                         </ButtonWidget>
                       </Children>

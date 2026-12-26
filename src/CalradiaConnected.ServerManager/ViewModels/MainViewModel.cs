@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using CalradiaConnected.Common.Discovery;
 using CalradiaConnected.Common.Localization;
 using CoopServerManager.Localization;
 using CoopServerManager.Models;
@@ -82,6 +83,7 @@ namespace CoopServerManager.ViewModels
         // Lobi & Güvenlik
         private string serverPassword = string.Empty;
         private string serverVisibility = "Public";
+        private string masterServerUrl = string.Empty;
         private int maxPlayers = 16;
 
         // Karakter Başlangıç & İlerleme Ayarları
@@ -148,9 +150,12 @@ namespace CoopServerManager.ViewModels
         private int connectFastDlPort = 4201;
         private int connectGamePort = 4200;
         private string clientSyncStatus = Loc.T("Sunucu IP adresi girip modları kontrol edin.", "Enter a server IP address and check server mods.");
+        private string browserStatusText = Loc.T("Global, LAN / Radmin ve Favori sunucuları görmek için 'Sunucuları Tara' butonuna basın.", "Click 'Scan Servers' to discover Global, LAN / Radmin & Favorite servers.");
         private double clientSyncProgress = 0;
         private bool isClientSyncing;
+        private bool isScanningServers;
         private FastDlManifest? lastFetchedManifest;
+        private ServerBrowserEntry? selectedBrowserServer;
 
         public ObservableCollection<ModuleInfoModel> AllModules { get; } = new();
         public ObservableCollection<ModuleInfoModel> FilteredModules { get; } = new();
@@ -163,6 +168,7 @@ namespace CoopServerManager.ViewModels
             set { if (consoleText != value) { consoleText = value; OnPropertyChanged(); } }
         }
         public ObservableCollection<FastDlModuleEntry> ClientMissingModules { get; } = new();
+        public ObservableCollection<ServerBrowserEntry> DiscoveredBrowserServers { get; } = new();
 
         public ObservableCollection<UserAccount> AllUsers { get; } = new();
         public ObservableCollection<UserAccount> FilteredUsers { get; } = new();
@@ -206,6 +212,12 @@ namespace CoopServerManager.ViewModels
         {
             get => enableFastDl;
             set { enableFastDl = value; OnPropertyChanged(); SaveConfig(); }
+        }
+
+        public string MasterServerUrl
+        {
+            get => masterServerUrl;
+            set { masterServerUrl = value ?? string.Empty; OnPropertyChanged(); SaveConfig(); }
         }
 
         public string? SelectedSave
@@ -909,6 +921,35 @@ namespace CoopServerManager.ViewModels
             }
         }
 
+        public bool IsScanningServers
+        {
+            get => isScanningServers;
+            set { isScanningServers = value; OnPropertyChanged(); }
+        }
+
+        public string BrowserStatusText
+        {
+            get => browserStatusText;
+            set { browserStatusText = value; OnPropertyChanged(); }
+        }
+
+        public ServerBrowserEntry? SelectedBrowserServer
+        {
+            get => selectedBrowserServer;
+            set
+            {
+                selectedBrowserServer = value;
+                OnPropertyChanged();
+                if (value != null)
+                {
+                    ConnectServerIp = value.Host;
+                    ConnectGamePort = value.GamePort;
+                    ConnectFastDlPort = value.FastDlPort > 0 ? value.FastDlPort : value.GamePort + 1;
+                    _ = CheckServerModsAsync();
+                }
+            }
+        }
+
         // Admin Tool Properties
         private PlayerInfoModel? selectedPlayer;
         public PlayerInfoModel? SelectedPlayer
@@ -1052,8 +1093,11 @@ namespace CoopServerManager.ViewModels
         public ICommand RefreshUsersCommand { get; }
 
         // Client Commands
+        public ICommand ScanBrowserServersCommand { get; }
         public ICommand CheckServerModsCommand { get; }
         public ICommand DownloadMissingModsCommand { get; }
+        public ICommand ApplySyncedProfileCommand { get; }
+        public ICommand RestoreLauncherBackupCommand { get; }
         public ICommand LaunchClientCommand { get; }
 
         // Admin Commands
@@ -1252,8 +1296,11 @@ namespace CoopServerManager.ViewModels
             RefreshUsersCommand = new RelayCommand(ReloadUsers);
 
             // Client commands
+            ScanBrowserServersCommand = new RelayCommand(async () => await ScanBrowserServersAsync(), () => !IsScanningServers);
             CheckServerModsCommand = new RelayCommand(async () => await CheckServerModsAsync(), () => CanSyncMods);
             DownloadMissingModsCommand = new RelayCommand(async () => await DownloadMissingModsAsync(), () => CanSyncMods);
+            ApplySyncedProfileCommand = new RelayCommand(ApplySyncedProfileToLauncher);
+            RestoreLauncherBackupCommand = new RelayCommand(RestoreLauncherBackup);
             LaunchClientCommand = new RelayCommand(LaunchClientAndConnect, () => CanLaunchClient);
 
             // Populate localized elite Bannerlord troop list
@@ -1995,10 +2042,18 @@ namespace CoopServerManager.ViewModels
                     fastDlServer.MaxPlayers = MaxPlayers;
                     fastDlServer.HasServerPassword = !string.IsNullOrWhiteSpace(ServerPassword);
                     fastDlServer.ServerVisibility = ServerVisibility;
+                    fastDlServer.MasterServerUrl = MasterServerUrl;
                     fastDlServer.GetCurrentPlayerCount = () => ConnectedPlayerCount;
 
+                    bool enableWarSails = IsWarSailsSelected();
                     var manifest = await packagerService.PrepareFastDlPackageAsync(ServerName, GetPrimaryLocalIp(), FastDlPort, customMods, msg => AddLog(msg));
-                    manifest.EnableWarSails = IsWarSailsSelected();
+                    manifest.EnableWarSails = enableWarSails;
+                    manifest.GamePort = ServerPort;
+                    manifest.HasPassword = !string.IsNullOrWhiteSpace(ServerPassword);
+                    manifest.RequiredLoadOrder = ModuleScannerService.BuildLaunchModuleList(
+                        BannerlordPath,
+                        selectedMods.Select(m => m.Id),
+                        enableWarSails);
                     fastDlServer.Start(FastDlPort, manifest, packagerService.CacheDirectory);
                 }
 
@@ -2086,6 +2141,64 @@ namespace CoopServerManager.ViewModels
             }
         }
 
+        public async Task ScanBrowserServersAsync()
+        {
+            if (IsScanningServers) return;
+            IsScanningServers = true;
+            BrowserStatusText = Loc.T("⟳ Global Master Server, LAN / Radmin ve Favori sunucular taranıyor...", "⟳ Scanning Global Master Server, LAN / Radmin & Favorites...");
+
+            try
+            {
+                var found = await clientSync.ScanLiveServersAsync(MasterServerUrl, BannerlordPath, ServerPort);
+                DiscoveredBrowserServers.Clear();
+                foreach (var entry in found)
+                {
+                    DiscoveredBrowserServers.Add(entry);
+                }
+
+                BrowserStatusText = found.Count > 0
+                    ? Loc.F("{0} canlı sunucu bulundu! Seçmek için bir sunucuya tıklayın.", "Found {0} live server(s)! Click any server to inspect & sync mods.", found.Count)
+                    : Loc.T("Canlı sunucu bulunamadı. Doğrudan IP yazabilir veya Master Server URL ekleyebilirsiniz.", "No live servers found. Enter an IP directly or configure a Master Server URL.");
+                AddLog($"[Sunucu Tarayıcısı] Tarama tamamlandı: {found.Count} sunucu bulundu.");
+            }
+            catch (Exception ex)
+            {
+                BrowserStatusText = Loc.F("Tarama hatası: {0}", "Scan error: {0}", ex.Message);
+                AddLog($"[Sunucu Tarayıcısı Hata] {ex.Message}");
+            }
+            finally
+            {
+                IsScanningServers = false;
+            }
+        }
+
+        public void ApplySyncedProfileToLauncher()
+        {
+            if (lastFetchedManifest == null)
+            {
+                ClientSyncStatus = Loc.T("Önce 'Modları Kontrol Et' ile sunucu mod listesini alın.", "Fetch server mod list first using 'Check Server Mods'.");
+                return;
+            }
+
+            var loadOrder = lastFetchedManifest.RequiredLoadOrder != null && lastFetchedManifest.RequiredLoadOrder.Count > 0
+                ? lastFetchedManifest.RequiredLoadOrder
+                : ModuleScannerService.BuildLaunchModuleList(
+                    BannerlordPath,
+                    lastFetchedManifest.Modules.Select(m => m.Id),
+                    lastFetchedManifest.EnableWarSails);
+
+            bool ok = clientSync.ApplyServerLoadOrderToLauncherData(loadOrder, out string detail);
+            ClientSyncStatus = detail;
+            AddLog($"[Mod Profili] {detail}");
+        }
+
+        public void RestoreLauncherBackup()
+        {
+            bool ok = clientSync.RestoreSingleplayerLauncherDataBackup(out string detail);
+            ClientSyncStatus = detail;
+            AddLog($"[Mod Profili] {detail}");
+        }
+
         public async Task CheckServerModsAsync()
         {
             if (IsClientSyncing) return;
@@ -2159,10 +2272,27 @@ namespace CoopServerManager.ViewModels
                                 ClientSyncStatus = Loc.F("İndiriliyor ({0}/{1}): {2} - %{3:F0}", "Downloading ({0}/{1}): {2} - {3:F0}%", count, total, mod.Name, modProg);
                             }
                         },
-                        msg => AddLog(msg));
+                        msg => AddLog(msg),
+                        ConnectServerIp,
+                        ConnectFastDlPort);
                 }
 
-                ClientSyncStatus = Loc.T("Tüm modlar başarıyla indirildi ve yüklendi! Artık oyuna bağlanabilirsiniz.", "All mods downloaded and installed! You can now launch and join.");
+                if (lastFetchedManifest != null)
+                {
+                    var loadOrder = lastFetchedManifest.RequiredLoadOrder != null && lastFetchedManifest.RequiredLoadOrder.Count > 0
+                        ? lastFetchedManifest.RequiredLoadOrder
+                        : ModuleScannerService.BuildLaunchModuleList(
+                            BannerlordPath,
+                            lastFetchedManifest.Modules.Select(m => m.Id),
+                            lastFetchedManifest.EnableWarSails);
+
+                    if (clientSync.ApplyServerLoadOrderToLauncherData(loadOrder, out string syncDetail))
+                    {
+                        AddLog($"[Mod Profili] {syncDetail}");
+                    }
+                }
+
+                ClientSyncStatus = Loc.T("Tüm modlar SHA-256 doğrulamalı indirildi ve yükleme sırası eşitlendi! Artık bağlanabilirsiniz.", "All mods downloaded (SHA-256 verified) & load order synced! Ready to join.");
                 ClientMissingModules.Clear();
                 ReloadModules();
             }
@@ -2261,10 +2391,27 @@ namespace CoopServerManager.ViewModels
             ServerRunnerService.EnsureSteamAppId(BannerlordPath, workingDir);
 
             bool enableWarSails = lastFetchedManifest?.EnableWarSails ?? IsWarSailsSelected();
-            var finalModules = ModuleScannerService.BuildLaunchModuleList(
-                BannerlordPath,
-                lastFetchedManifest?.Modules.Select(m => m.Id),
-                enableWarSails);
+            List<string> finalModules;
+            if (lastFetchedManifest?.RequiredLoadOrder != null && lastFetchedManifest.RequiredLoadOrder.Count > 0)
+            {
+                var modulesRoot = Path.Combine(BannerlordPath, "Modules");
+                finalModules = lastFetchedManifest.RequiredLoadOrder
+                    .Where(id => !string.IsNullOrWhiteSpace(id) && Directory.Exists(Path.Combine(modulesRoot, id)))
+                    .ToList();
+                if (!finalModules.Contains("CalradiaConnected", StringComparer.OrdinalIgnoreCase))
+                {
+                    finalModules = ModuleScannerService.BuildLaunchModuleList(BannerlordPath, lastFetchedManifest.Modules.Select(m => m.Id), enableWarSails);
+                }
+            }
+            else
+            {
+                finalModules = ModuleScannerService.BuildLaunchModuleList(
+                    BannerlordPath,
+                    lastFetchedManifest?.Modules.Select(m => m.Id),
+                    enableWarSails);
+            }
+
+            MasterServerClient.RecordRecentServer(ConnectServerIp, ConnectGamePort, ConnectFastDlPort, lastFetchedManifest?.ServerName);
 
             serverRunner.ApplyConfigurationFiles(CreateCurrentServerConfig());
 
@@ -2438,6 +2585,7 @@ namespace CoopServerManager.ViewModels
 
                 ServerPassword = ServerPassword,
                 ServerVisibility = ServerVisibility,
+                MasterServerUrl = MasterServerUrl,
                 MaxPlayers = MaxPlayers,
 
                 MaxRamLimitGb = MaxRamLimitGb,
@@ -2529,6 +2677,7 @@ namespace CoopServerManager.ViewModels
 
                     serverPassword = cfg.ServerPassword ?? string.Empty;
                     if (!string.IsNullOrWhiteSpace(cfg.ServerVisibility)) serverVisibility = cfg.ServerVisibility;
+                    masterServerUrl = cfg.MasterServerUrl ?? string.Empty;
                     if (cfg.MaxPlayers > 0) maxPlayers = cfg.MaxPlayers;
 
                     maxRamLimitGb = cfg.MaxRamLimitGb;
